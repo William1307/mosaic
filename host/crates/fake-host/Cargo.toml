@@ -1,0 +1,12 @@
+[package]
+name = "mosaic-fake-host"
+description = "Plays a scripted scenario through the real host server, so the Mac client can be built without Windows"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaic-proto.workspace = true
+mosaic-hostcore.workspace = true
+serde.workspace = true
+serde_json.workspace = true

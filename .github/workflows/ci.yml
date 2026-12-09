@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-linux:
+    name: host (Linux) + protocol
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+      - run: ./tools/check.sh protocol
+      - run: ./tools/check.sh host
+
+  host-windows:
+    name: agent (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host
+      - run: cargo clippy -p mosaic-agent -- -D warnings
+      - run: cargo build -p mosaic-agent
+      - run: cargo test --workspace
+
+  mac-client:
+    name: mac-client (macOS)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mac-client
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift test

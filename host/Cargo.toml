@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/proto", "crates/hostcore", "crates/agent", "crates/fake-host", "crates/fake-client"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+mosaic-proto = { path = "crates/proto" }
+mosaic-hostcore = { path = "crates/hostcore" }

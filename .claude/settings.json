@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(./tools/check.sh *)",
+      "Bash(./tools/check.sh)",
+      "Bash(./tools/snap.sh *)",
+      "Bash(./tools/win.sh sync)",
+      "Bash(./tools/win.sh build)",
+      "Bash(./tools/win.sh test)",
+      "Bash(./tools/win.sh run)",
+      "Bash(./tools/win.sh stop)",
+      "Bash(./tools/win.sh logs *)",
+      "Bash(./tools/win.sh logs)",
+      "Bash(./tools/win.sh state)",
+      "Bash(cargo build *)",
+      "Bash(cargo check *)",
+      "Bash(cargo test *)",
+      "Bash(cargo run *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo clippy *)",
+      "Bash(swift build *)",
+      "Bash(swift build)",
+      "Bash(swift test *)",
+      "Bash(swift test)",
+      "Bash(swift run *)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git worktree *)",
+      "Bash(git switch *)",
+      "Bash(git checkout -b *)"
+    ],
+    "ask": [
+      "Bash(./tools/win.sh shell *)",
+      "Bash(git push *)",
+      "Bash(git submodule *)"
+    ],
+    "deny": [
+      "Edit(./vendor/**)",
+      "Write(./vendor/**)",
+      "Read(./tools/win.env)"
+    ]
+  }
+}

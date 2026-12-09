@@ -1,0 +1,27 @@
+# mac-client/ — Swift package
+
+```bash
+swift build
+swift test                                   # MosaicCore tests incl. protocol fixtures
+swift run MosaicClient --host 127.0.0.1 --dump-state /tmp/mosaic-state.json --exit-after 15
+```
+
+Typical loop without Windows: start `cargo run -p mosaic-fake-host -- --speed 2` in `host/`,
+then run the client with `--dump-state`, then `../tools/snap.sh <name>` to capture
+screenshot + state, and compare `canvasRect` with `macFrame` in the JSON.
+
+## Targets
+
+- `MosaicCore` — Foundation only (no AppKit, no Network). Messages, `LineFramer`/`WireCodec`,
+  `WindowRegistry` (state + changes), `CanvasMapping` (all coordinate math). **Put logic here and test it.**
+- `MosaicClient` — the app. `HostConnection` (Network.framework), `WindowManager` (one NSWindow per
+  remote window, reacts only to `WindowRegistry.Change`), `PlaceholderView` (until M4), `StateDump`.
+
+## Conventions
+
+- Everything in `MosaicClient` runs on the main thread; classes touching AppKit are `@MainActor`.
+- Swift 5 language mode (Package.swift). Don't switch to Swift 6 mode without an ADR.
+- AppKit coordinates are bottom-left; flip before calling `CanvasMapping` (it uses top-left).
+- `WindowManager` must not parse messages itself: new behaviour = new `WindowRegistry.Change` + test.
+- Opening a remote window never steals focus; focus only follows `focus_changed` from the host.
+- The app needs a real display: it can't run in CI. CI runs `swift build` and `swift test` only.

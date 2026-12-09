@@ -1,0 +1,157 @@
+import AppKit
+import MosaicCore
+
+/// One NSWindow per remote window. Reacts only to WindowRegistry changes.
+///
+/// Until milestone M4, windows show a placeholder view. M4 swaps PlaceholderView for a
+/// Metal view that draws this window's slice of the video frame (CanvasMapping.textureRect).
+///
+/// Position policy for now: the Mac window mirrors the host rect (see docs/adr/0004).
+@MainActor
+final class WindowManager: NSObject, NSWindowDelegate {
+    private(set) var registry = WindowRegistry()
+    private(set) var nsWindows: [UInt64: NSWindow] = [:]
+    var mapping: CanvasMapping
+    var onChange: (() -> Void)?
+
+    private let send: (Message) -> Void
+    /// Set while we apply a focus change that came from the host, so we don't echo it back.
+    private var applyingHostFocus = false
+
+    init(mapping: CanvasMapping, send: @escaping (Message) -> Void) {
+        self.mapping = mapping
+        self.send = send
+    }
+
+    func handle(_ message: Message) {
+        for change in registry.apply(message) {
+            switch change {
+            case .hostHello(let hello):
+                closeAll()
+                let canvas = hello.canvas.map { "\($0.width)x\($0.height)" } ?? "?"
+                mosaicLog("host \(hello.name) (protocol \(hello.protocolVersion), canvas \(canvas))")
+                if hello.protocolVersion != protocolVersion {
+                    mosaicLog("protocol mismatch: we speak \(protocolVersion)")
+                }
+            case .hostError(let text):
+                mosaicLog("host error: \(text)")
+            case .opened(let w):
+                open(w)
+            case .updated(_, let w):
+                update(w)
+            case .closed(let w):
+                close(w.id)
+            case .focus(let id):
+                focus(id)
+            case .synced:
+                mosaicLog("synced: \(registry.windows.count) windows")
+            }
+        }
+        onChange?()
+    }
+
+    func id(of window: NSWindow) -> UInt64? {
+        nsWindows.first { $0.value === window }?.key
+    }
+
+    // MARK: - Changes
+
+    private func open(_ w: RemoteWindow) {
+        let style = Self.styleMask(for: w.kind)
+        let content = contentRect(for: w)
+        let window = NSWindow(contentRect: content, styleMask: style, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = displayTitle(w)
+        window.contentView = PlaceholderView(window: w)
+        window.delegate = self
+        if w.kind == .popup {
+            window.level = .popUpMenu
+            window.hasShadow = true
+        }
+        nsWindows[w.id] = window
+        if let owner = w.owner, let ownerWindow = nsWindows[owner] {
+            ownerWindow.addChildWindow(window, ordered: .above)
+        }
+        window.orderFront(nil) // focus follows the host's focus_changed, not window creation
+        mosaicLog("open \(w.id) \(w.process) \"\(w.title)\" \(w.kind.rawValue)")
+    }
+
+    private func update(_ w: RemoteWindow) {
+        guard let window = nsWindows[w.id] else { return open(w) }
+        window.title = displayTitle(w)
+        (window.contentView as? PlaceholderView)?.remote = w
+        window.setFrame(window.frameRect(forContentRect: contentRect(for: w)), display: true)
+    }
+
+    private func close(_ id: UInt64) {
+        guard let window = nsWindows.removeValue(forKey: id) else { return }
+        window.delegate = nil
+        window.parent?.removeChildWindow(window)
+        window.orderOut(nil)
+        mosaicLog("close \(id)")
+    }
+
+    private func closeAll() {
+        for id in Array(nsWindows.keys) { close(id) }
+    }
+
+    private func focus(_ id: UInt64?) {
+        guard let id, let window = nsWindows[id] else { return }
+        applyingHostFocus = true
+        defer { applyingHostFocus = false }
+        if window.canBecomeKey {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderFront(nil)
+        }
+    }
+
+    // MARK: - NSWindowDelegate (Mac → host)
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard !applyingHostFocus,
+              let window = notification.object as? NSWindow,
+              let id = id(of: window),
+              registry.focusedID != id else { return }
+        send(.focusWindow(id))
+    }
+
+    /// The red close button asks the host; the window disappears when the host says it closed.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let id = id(of: sender) { send(.closeWindow(id)) }
+        return false
+    }
+
+    func windowDidMove(_ notification: Notification) { onChange?() }
+    func windowDidResize(_ notification: Notification) { onChange?() }
+
+    // MARK: - Geometry
+
+    private static func styleMask(for kind: WindowKind) -> NSWindow.StyleMask {
+        switch kind {
+        case .popup: return [.borderless]
+        case .tool: return [.titled, .closable]
+        case .normal, .dialog: return [.titled, .closable, .miniaturizable]
+        }
+    }
+
+    private func displayTitle(_ w: RemoteWindow) -> String {
+        w.title.isEmpty ? w.process : w.title
+    }
+
+    /// Content rect in AppKit screen coordinates (origin bottom-left).
+    private func contentRect(for w: RemoteWindow) -> NSRect {
+        let size = mapping.contentSize(of: w)
+        // Owned windows keep their offset from the owner's content area, wherever the owner is.
+        if let ownerID = w.owner, let owner = registry.windows[ownerID], let ownerWindow = nsWindows[ownerID] {
+            let ownerContent = ownerWindow.contentRect(forFrameRect: ownerWindow.frame)
+            let offset = mapping.offset(of: w, from: owner)
+            let top = ownerContent.maxY - offset.y
+            return NSRect(x: ownerContent.minX + offset.x, y: top - size.y, width: size.x, height: size.y)
+        }
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let x = screen.minX + Double(w.rect.x) / mapping.pixelsPerPoint
+        let top = screen.maxY - Double(w.rect.y) / mapping.pixelsPerPoint
+        return NSRect(x: x, y: top - size.y, width: size.x, height: size.y)
+    }
+}

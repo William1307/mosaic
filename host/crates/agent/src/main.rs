@@ -1,0 +1,99 @@
+//! Mosaic host agent (Windows only).
+//!
+//!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME]
+//!
+//! IMPORTANT: it must run in the logged-in user's interactive session. Started from an SSH
+//! shell it lives in a different session and sees no user windows at all. Use the
+//! `MosaicAgent` scheduled task (docs/windows-setup.md) or `tools/win.sh run`.
+
+#[cfg(windows)]
+mod win;
+
+use std::process::ExitCode;
+
+#[cfg(not(windows))]
+fn main() -> ExitCode {
+    eprintln!(
+        "mosaic-agent only runs on Windows. On macOS/Linux use `cargo run -p mosaic-fake-host`."
+    );
+    ExitCode::from(2)
+}
+
+#[cfg(windows)]
+fn main() -> ExitCode {
+    use mosaic_hostcore::{hlog, log, spawn, ServerConfig};
+    use mosaic_proto::DEFAULT_PORT;
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    let mut listen = format!("0.0.0.0:{DEFAULT_PORT}");
+    let mut log_path: Option<PathBuf> = None;
+    let mut poll_ms: u64 = 100;
+    let mut name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows-host".into());
+
+    let mut it = std::env::args().skip(1);
+    while let Some(flag) = it.next() {
+        let Some(val) = (if flag.starts_with("--") && flag != "--help" {
+            it.next()
+        } else {
+            None
+        }) else {
+            eprintln!(
+                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME]"
+            );
+            return ExitCode::from(2);
+        };
+        match flag.as_str() {
+            "--listen" => listen = val,
+            "--log" => log_path = Some(PathBuf::from(val)),
+            "--poll-ms" => match val.parse() {
+                Ok(n) if n > 0 => poll_ms = n,
+                _ => {
+                    eprintln!("--poll-ms must be a positive integer");
+                    return ExitCode::from(2);
+                }
+            },
+            "--name" => name = val,
+            other => {
+                eprintln!("unknown argument {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    if let Err(e) = log::init(log_path.as_deref()) {
+        eprintln!("cannot open log file: {e}");
+        return ExitCode::FAILURE;
+    }
+
+    let source = win::Win32Source::new();
+    let canvas = source.canvas();
+    hlog!(
+        "mosaic-agent {} starting: canvas {}x{}",
+        env!("CARGO_PKG_VERSION"),
+        canvas.width,
+        canvas.height
+    );
+
+    let listener = match TcpListener::bind(&listen) {
+        Ok(l) => l,
+        Err(e) => {
+            hlog!("cannot listen on {listen}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let cfg = ServerConfig {
+        name,
+        canvas,
+        poll_interval: Duration::from_millis(poll_ms),
+    };
+    if let Err(e) = spawn(listener, cfg, Arc::new(Mutex::new(source))) {
+        hlog!("server failed to start: {e}");
+        return ExitCode::FAILURE;
+    }
+    loop {
+        std::thread::park();
+    }
+}

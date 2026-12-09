@@ -1,0 +1,25 @@
+{
+  "name": "basic",
+  "description": "Notepad opens, gets a Save dialog (owned window), a context menu flashes, dialog closes, Notepad moves and closes. Loops.",
+  "loop": true,
+  "canvas": {"width": 3840, "height": 2160},
+  "steps": [
+    {"at_ms": 0,    "message": {"type":"window_opened","window":{"id":1001,"pid":4120,"process":"notepad.exe","title":"Untitled - Notepad","rect":{"x":40,"y":40,"width":1200,"height":800},"kind":"normal","owner":null}}},
+    {"at_ms": 0,    "message": {"type":"focus_changed","id":1001}},
+    {"at_ms": 1500, "message": {"type":"window_opened","window":{"id":1002,"pid":7788,"process":"explorer.exe","title":"File Explorer","rect":{"x":1300,"y":40,"width":1000,"height":700},"kind":"normal","owner":null}}},
+    {"at_ms": 1500, "message": {"type":"focus_changed","id":1002}},
+    {"at_ms": 3000, "message": {"type":"focus_changed","id":1001}},
+    {"at_ms": 3000, "message": {"type":"window_opened","window":{"id":1003,"pid":4120,"process":"notepad.exe","title":"Save As","rect":{"x":240,"y":200,"width":800,"height":500},"kind":"dialog","owner":1001}}},
+    {"at_ms": 3000, "message": {"type":"focus_changed","id":1003}},
+    {"at_ms": 4500, "message": {"type":"window_opened","window":{"id":1004,"pid":4120,"process":"notepad.exe","title":"","rect":{"x":400,"y":350,"width":220,"height":300},"kind":"popup","owner":1003}}},
+    {"at_ms": 5200, "message": {"type":"window_closed","id":1004}},
+    {"at_ms": 6000, "message": {"type":"window_closed","id":1003}},
+    {"at_ms": 6000, "message": {"type":"focus_changed","id":1001}},
+    {"at_ms": 6000, "message": {"type":"window_updated","window":{"id":1001,"pid":4120,"process":"notepad.exe","title":"notes.txt - Notepad","rect":{"x":40,"y":40,"width":1200,"height":800},"kind":"normal","owner":null}}},
+    {"at_ms": 7500, "message": {"type":"window_updated","window":{"id":1001,"pid":4120,"process":"notepad.exe","title":"notes.txt - Notepad","rect":{"x":40,"y":900,"width":1400,"height":900},"kind":"normal","owner":null}}},
+    {"at_ms": 9000, "message": {"type":"window_closed","id":1001}},
+    {"at_ms": 9000, "message": {"type":"focus_changed","id":1002}},
+    {"at_ms": 10500,"message": {"type":"window_closed","id":1002}},
+    {"at_ms": 10500,"message": {"type":"focus_changed","id":null}}
+  ]
+}

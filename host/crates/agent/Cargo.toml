@@ -1,0 +1,20 @@
+[package]
+name = "mosaic-agent"
+description = "Windows host agent: tracks real top-level windows and serves them over the protocol"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaic-proto.workspace = true
+mosaic-hostcore.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Threading",
+]

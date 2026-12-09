@@ -1,0 +1,11 @@
+# Rust
+host/target/
+# Swift
+mac-client/.build/
+mac-client/.swiftpm/
+*.xcodeproj/xcuserdata/
+# Local config and scratch
+tools/win.env
+.snapshots/
+.claude/settings.local.json
+.DS_Store

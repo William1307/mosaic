@@ -1,0 +1,10 @@
+[package]
+name = "mosaic-fake-client"
+description = "CLI client: connects to a host (real or fake), prints every message, can send commands"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaic-proto.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,96 @@
+import Foundation
+import XCTest
+@testable import MosaicCore
+
+private func win(_ id: UInt64, title: String = "w", x: Int = 0, y: Int = 0, w: Int = 100, h: Int = 80,
+                 kind: WindowKind = .normal, owner: UInt64? = nil) -> RemoteWindow {
+    RemoteWindow(id: id, pid: 1, process: "app.exe", title: title,
+                 rect: Rect(x: x, y: y, width: w, height: h), kind: kind, owner: owner)
+}
+
+final class LineFramerTests: XCTestCase {
+    func testSplitsAcrossChunksAndSkipsBlankLines() {
+        var f = LineFramer()
+        XCTAssertEqual(f.append(Data("{\"a\":".utf8)), [])
+        let lines = f.append(Data("1}\r\n\n  \n{\"b\":2}\n{\"c\"".utf8))
+        XCTAssertEqual(lines.map { String(decoding: $0, as: UTF8.self) }, ["{\"a\":1}", "{\"b\":2}"])
+        XCTAssertEqual(f.append(Data(":3}\n".utf8)).map { String(decoding: $0, as: UTF8.self) }, ["{\"c\":3}"])
+    }
+
+    func testOverflowDropsBuffer() {
+        var f = LineFramer()
+        _ = f.append(Data(repeating: 0x41, count: LineFramer.maxLineBytes + 1))
+        XCTAssertTrue(f.overflowed)
+        XCTAssertEqual(f.append(Data("{}\n".utf8)).count, 1, "recovers at the next newline")
+    }
+}
+
+final class WindowRegistryTests: XCTestCase {
+    func testLifecycle() {
+        var r = WindowRegistry()
+        XCTAssertEqual(r.apply(.windowOpened(win(1))), [.opened(win(1))])
+        XCTAssertEqual(r.apply(.focusChanged(1)), [.focus(1)])
+        XCTAssertEqual(r.apply(.focusChanged(1)), [], "no-op focus produces no change")
+        XCTAssertEqual(r.apply(.windowUpdated(win(1, title: "new"))), [.updated(old: win(1), new: win(1, title: "new"))])
+        XCTAssertEqual(r.apply(.windowClosed(1)), [.closed(win(1, title: "new")), .focus(nil)])
+        XCTAssertTrue(r.windows.isEmpty)
+    }
+
+    func testToleratesOutOfOrderMessages() {
+        var r = WindowRegistry()
+        XCTAssertEqual(r.apply(.windowUpdated(win(5))), [.opened(win(5))], "update for unknown = open")
+        XCTAssertEqual(r.apply(.windowOpened(win(5))), [], "duplicate open with same state = nothing")
+        XCTAssertEqual(r.apply(.windowClosed(99)), [], "closing unknown = nothing")
+        XCTAssertEqual(r.apply(.focusChanged(99)), [], "focus on unknown = none, already none")
+    }
+
+    func testHelloResetsState() {
+        var r = WindowRegistry()
+        _ = r.apply(.windowOpened(win(1)))
+        _ = r.apply(.snapshotComplete)
+        XCTAssertTrue(r.isSynced)
+        let hello = Hello(role: .host, name: "h", canvas: Size(width: 10, height: 10))
+        XCTAssertEqual(r.apply(.hello(hello)), [.hostHello(hello)])
+        XCTAssertTrue(r.windows.isEmpty)
+        XCTAssertFalse(r.isSynced)
+        XCTAssertEqual(r.host, hello)
+    }
+
+    func testChildrenAndOrder() {
+        var r = WindowRegistry()
+        _ = r.apply(.windowOpened(win(2)))
+        _ = r.apply(.windowOpened(win(1)))
+        _ = r.apply(.windowOpened(win(3, kind: .dialog, owner: 2)))
+        XCTAssertEqual(r.orderedWindows.map(\.id), [2, 1, 3])
+        XCTAssertEqual(r.children(of: 2).map(\.id), [3])
+    }
+}
+
+final class CanvasMappingTests: XCTestCase {
+    let retina = CanvasMapping(pixelsPerPoint: 2)
+
+    func testContentSizeIsHalvedOnRetina() {
+        XCTAssertEqual(retina.contentSize(of: win(1, w: 1200, h: 800)), Vec2(x: 600, y: 400))
+    }
+
+    func testOffsetFromOwner() {
+        let owner = win(1, x: 100, y: 100)
+        let dialog = win(2, x: 300, y: 160, owner: 1)
+        XCTAssertEqual(retina.offset(of: dialog, from: owner), Vec2(x: 100, y: 30))
+    }
+
+    func testCanvasPointIsClampedInsideWindow() {
+        let w = win(1, x: 1000, y: 500, w: 200, h: 100)
+        let inside = retina.canvasPoint(local: Vec2(x: 10, y: 5), in: w)
+        XCTAssertEqual(inside.x, 1020)
+        XCTAssertEqual(inside.y, 510)
+        let outside = retina.canvasPoint(local: Vec2(x: -50, y: 9999), in: w)
+        XCTAssertEqual(outside.x, 1000)
+        XCTAssertEqual(outside.y, 599)
+    }
+
+    func testTextureRect() {
+        let rect = retina.textureRect(of: win(1, x: 960, y: 540, w: 960, h: 540), canvas: Size(width: 1920, height: 1080))
+        XCTAssertEqual(rect, UnitRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
+    }
+}

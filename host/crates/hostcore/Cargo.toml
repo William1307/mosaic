@@ -1,0 +1,10 @@
+[package]
+name = "mosaic-hostcore"
+description = "Cross-platform host logic: window tracker, TCP server, in-memory window source"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaic-proto.workspace = true
+serde_json.workspace = true

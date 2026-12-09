@@ -1,0 +1,9 @@
+[submodule "vendor/apollo"]
+	path = vendor/apollo
+	url = https://github.com/ClassicOldSong/Apollo.git
+[submodule "vendor/moonlight-common-c"]
+	path = vendor/moonlight-common-c
+	url = https://github.com/moonlight-stream/moonlight-common-c.git
+[submodule "vendor/moonlight-ios"]
+	path = vendor/moonlight-ios
+	url = https://github.com/moonlight-stream/moonlight-ios.git
