@@ -20,6 +20,10 @@ window and checks it shows its own canvas colours (`CROP` lines = wrong crop).
   draws its rectangle of the shared canvas texture), `VideoDecoder` (VideoToolbox → Metal texture),
   `SyntheticVideo` (paints the fake host's windows and encodes them, so the video path runs without
   Apollo), `StateDump`.
+- `MosaicStream` — talking to Apollo, no AppKit, tested: `ClientIdentity` (client cert, PKCS#12 →
+  `SecIdentity`), `Apollo` (pair via moonlight-common-c's state machine, serverinfo, launch, cancel;
+  HTTPS pinned to the cert from pairing), `StreamConnection` (moonlight video → `VideoFrame`).
+  `CMosaicCrypto` makes the certificate with OpenSSL.
 - `CMoonlight` — moonlight-common-c compiled from `vendor/` via the `Sources/CMoonlight/moonlight-common-c`
   symlink (ADR-0006). Needs `brew install openssl@3` and the nested submodules (`tools/bootstrap.sh`).
 

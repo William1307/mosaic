@@ -122,3 +122,37 @@ final class AnnexBTests: XCTestCase {
     }
 }
 
+final class NvResponseTests: XCTestCase {
+    func testServerInfo() throws {
+        let xml = Data("""
+        <?xml version="1.0" encoding="utf-8"?>
+        <root status_code="200"><hostname>DESKTOP</hostname><appversion>7.1.431.-1</appversion>
+        <HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><ServerCommand>a</ServerCommand>
+        <ServerCommand>b</ServerCommand><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>
+        """.utf8)
+        let r = try XCTUnwrap(NvResponse(xml: xml))
+        XCTAssertTrue(r.isOK)
+        XCTAssertEqual(r["appversion"], "7.1.431.-1")
+        XCTAssertEqual(r["HttpsPort"], "47984")
+        XCTAssertEqual(r["ServerCommand"], "a", "first of repeated elements")
+        XCTAssertEqual(r["PairStatus"], "1")
+    }
+
+    func testAppList() throws {
+        let xml = Data("""
+        <root status_code="200"><App><IsHdrSupported>0</IsHdrSupported><AppTitle>Desktop</AppTitle><ID>881448767</ID></App>
+        <App><AppTitle>Steam Big Picture</AppTitle><ID>1093255277</ID></App></root>
+        """.utf8)
+        let apps = try XCTUnwrap(NvResponse(xml: xml)).items.filter { $0.name == "App" }
+        XCTAssertEqual(apps.map { $0.values["AppTitle"] }, ["Desktop", "Steam Big Picture"])
+        XCTAssertEqual(apps.first?.values["ID"], "881448767")
+    }
+
+    func testErrorStatusAndGarbage() {
+        let unauthorized = NvResponse(xml: Data(#"<root status_code="401" status_message="The client is not authorized."/>"#.utf8))
+        XCTAssertEqual(unauthorized?.statusCode, 401)
+        XCTAssertEqual(unauthorized?.isOK, false)
+        XCTAssertNil(NvResponse(xml: Data("not xml".utf8)))
+        XCTAssertNil(NvResponse(xml: Data("<root><a>1</a></root>".utf8)), "no status_code")
+    }
+}

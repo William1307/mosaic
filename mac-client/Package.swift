@@ -56,8 +56,17 @@ let package = Package(
                 .unsafeFlags(["\(openssl)/lib/libcrypto.a"]),
             ]
         ),
+        // Client certificate + PKCS#12 for pairing, on the same OpenSSL (ADR-0006).
+        .target(
+            name: "CMosaicCrypto",
+            cSettings: [.unsafeFlags(["-I\(openssl)/include"])],
+            linkerSettings: [.unsafeFlags(["\(openssl)/lib/libcrypto.a"])]
+        ),
+        // Talking to Apollo: client identity, pairing, launch. No AppKit, tested.
+        .target(name: "MosaicStream", dependencies: ["MosaicCore", "CMoonlight", "CMosaicCrypto"]),
         // The macOS app: AppKit windows + Network.framework connection.
-        .executableTarget(name: "MosaicClient", dependencies: ["MosaicCore", "CMoonlight"]),
+        .executableTarget(name: "MosaicClient", dependencies: ["MosaicCore", "MosaicStream", "CMoonlight"]),
         .testTarget(name: "MosaicCoreTests", dependencies: ["MosaicCore"]),
+        .testTarget(name: "MosaicStreamTests", dependencies: ["MosaicStream"]),
     ]
 )

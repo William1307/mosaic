@@ -1,9 +1,13 @@
 import AppKit
+import CoreImage
 import MosaicCore
+import MosaicStream
 
 /// Command-line options, so agents can drive the app without clicking.
 ///
 ///   swift run MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]
+///   swift run MosaicClient --pair APOLLO_HOST [--pin NNNN]
+///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--fps N] [--bitrate KBPS] [--save-frame PNG]
 struct Options {
     var host = "127.0.0.1"
     var port = defaultPort
@@ -12,6 +16,17 @@ struct Options {
     /// Write registry + NSWindow frames as JSON here after every change (see StateDump).
     var dumpStatePath: String?
     var exitAfter: Double?
+    /// Pair with Apollo on this host and exit (PairCommand).
+    var pairHost: String?
+    var pin: String?
+    /// Print what a paired Apollo reports about this Mac and exit.
+    var statusHost: String?
+    /// Video from Apollo on this (paired) host instead of SyntheticVideo.
+    var streamHost: String?
+    var fps = 60
+    var bitrateKbps = 30_000
+    /// Write the latest decoded canvas frame here every 5 s (to see what Apollo sends).
+    var saveFramePath: String?
 
     static func parse(_ args: [String]) -> Options {
         var o = Options()
@@ -35,8 +50,32 @@ struct Options {
             case "--exit-after":
                 guard let v = it.next(), let s = Double(v), s > 0 else { fail("--exit-after needs seconds > 0") }
                 o.exitAfter = s
+            case "--pair":
+                guard let v = it.next() else { fail("--pair needs a host") }
+                o.pairHost = v
+            case "--status":
+                guard let v = it.next() else { fail("--status needs a host") }
+                o.statusHost = v
+            case "--pin":
+                guard let v = it.next(), v.count == 4, v.allSatisfy(\.isASCII), v.allSatisfy(\.isNumber) else { fail("--pin needs 4 digits") }
+                o.pin = v
+            case "--stream":
+                guard let v = it.next() else { fail("--stream needs a host") }
+                o.streamHost = v
+            case "--fps":
+                guard let v = it.next(), let n = Int(v), (1...240).contains(n) else { fail("--fps needs 1...240") }
+                o.fps = n
+            case "--bitrate":
+                guard let v = it.next(), let n = Int(v), n >= 500 else { fail("--bitrate needs kbps >= 500") }
+                o.bitrateKbps = n
+            case "--save-frame":
+                guard let v = it.next() else { fail("--save-frame needs a path") }
+                o.saveFramePath = v
             case "-h", "--help":
                 print("usage: MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]")
+                print("       MosaicClient --pair APOLLO_HOST [--pin NNNN]")
+                print("       MosaicClient --status APOLLO_HOST")
+                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--fps N] [--bitrate KBPS] [--save-frame PNG]")
                 exit(0)
             default:
                 fail("unknown argument \(flag)")
@@ -49,6 +88,11 @@ struct Options {
         FileHandle.standardError.write(Data("error: \(message)\n".utf8))
         exit(2)
     }
+}
+
+/// Our errors carry their own text; system ones (URLSession) are clearer as localizedDescription.
+func describe(_ error: Error) -> String {
+    (error as? MosaicStreamError)?.description ?? error.localizedDescription
 }
 
 func mosaicLog(_ message: String) {
@@ -64,6 +108,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dump: StateDump?
     private var decoder: VideoDecoder?
     private var synthetic: SyntheticVideo?
+    private var renderer: CanvasRenderer?
+    // Apollo stream (--stream)
+    private var apollo: (host: PairedHost, identity: ClientIdentity)?
+    private var stream: StreamConnection?
+    private var streamRequested = false
+    /// A launch was sent, so quitting must /cancel.
+    private var launched = false
+    private var timers: [Any] = []
+    private var cleaningUp = false
+    private var cleanedUp = false
 
     init(options: Options) {
         self.options = options
@@ -91,6 +145,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.dump = dump
         self.decoder = decoder
+        self.renderer = renderer
+        if let host = options.streamHost {
+            guard let paired = PairedHosts.load()[host] else {
+                mosaicLog("not paired with \(host): run MosaicClient --pair \(host) first")
+                exit(2)
+            }
+            do {
+                apollo = (paired, try ClientIdentity.loadOrCreate())
+            } catch {
+                mosaicLog(describe(error))
+                exit(2)
+            }
+        }
+        // Ctrl-C / kill go through terminate, so Apollo's virtual display is removed (/cancel).
+        for sig in [SIGINT, SIGTERM] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { NSApp.terminate(nil) }
+            source.resume()
+            timers.append(source)
+        }
         connection.onMessage = { [weak manager] message in manager?.handle(message) }
         connection.onStatus = { status in mosaicLog(status) }
         self.connection = connection
@@ -107,13 +182,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Until the Apollo stream exists, video comes from SyntheticVideo, repainted on every change.
+    /// Video comes from Apollo with --stream, else from SyntheticVideo, repainted on every change.
     private func updateSyntheticVideo(_ manager: WindowManager) {
         guard let canvas = manager.registry.host?.canvas, let decoder else { return }
+        if apollo != nil {
+            if !streamRequested { startStream(canvas: canvas) }
+            return
+        }
         if synthetic == nil {
             synthetic = SyntheticVideo(canvas: canvas) { frame in _ = decoder.decode(frame) }
         }
         synthetic?.render(manager.registry.orderedWindows)
+    }
+
+    /// Launch Apollo on a virtual display the size of the canvas, then connect (ADR-0006).
+    private func startStream(canvas: Size) {
+        guard let (host, identity) = apollo, let decoder else { return }
+        streamRequested = true
+        let fps = options.fps, bitrate = options.bitrateKbps
+        let connection = StreamConnection(onFrame: { decoder.decode($0) }, log: mosaicLog)
+        connection.onTerminated = { _ in DispatchQueue.main.async { mosaicLog("stream ended; Mac windows keep the last frame") } }
+        stream = connection
+        Task {
+            do {
+                launched = true // before the request: a quit mid-launch must still /cancel
+                let started = try await Apollo.launch(host, identity: identity, width: canvas.width, height: canvas.height,
+                                                      fps: fps, log: mosaicLog)
+                try await Task.detached {
+                    try connection.start(address: host.address, launched: started, width: canvas.width,
+                                         height: canvas.height, fps: fps, bitrateKbps: bitrate)
+                }.value
+                startStats()
+            } catch {
+                mosaicLog(describe(error))
+            }
+        }
+    }
+
+    private func startStats() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.logStats(over: 5) }
+        }
+        timers.append(timer)
+    }
+
+    private func logStats(over seconds: Double) {
+        guard let s = stream?.takeStats() else { return }
+        let latency = s.hostLatencyFrames > 0 ? String(format: "%.1f ms", Double(s.hostLatencyTenthsMs) / Double(s.hostLatencyFrames) / 10) : "n/a"
+        mosaicLog(String(format: "stream: %.1f fps, %.2f Mbit/s, host capture→send %@, IDR requests %d",
+                         Double(s.frames) / seconds, Double(s.bytes) * 8 / seconds / 1_000_000, latency, s.idrRequests))
+        if let path = options.saveFramePath, let frame = renderer?.frame {
+            let image = CIImage(cvPixelBuffer: frame.pixelBuffer)
+            do {
+                try CIContext().writePNGRepresentation(of: image, to: URL(fileURLWithPath: path), format: .RGBA8,
+                                                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            } catch {
+                mosaicLog("save frame: \(error)")
+            }
+        }
+    }
+
+    /// Stop the stream and quit Apollo's app (removes the virtual display) before exiting.
+    /// Cancels the first terminate and terminates again when done: `.terminateLater` deadlocks when
+    /// terminate is called from a main-queue block (--exit-after, signals), as the cleanup needs that queue.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let (host, identity) = apollo, streamRequested, !cleanedUp else { return .terminateNow }
+        guard !cleaningUp else { return .terminateCancel }
+        cleaningUp = true
+        let connection = stream, wasLaunched = launched
+        Task {
+            await Task.detached { connection?.stop() }.value
+            if wasLaunched {
+                do {
+                    try await Apollo.cancel(host, identity: identity)
+                    mosaicLog("apollo: app quit, virtual display removed")
+                } catch {
+                    mosaicLog("apollo: /cancel failed (\(describe(error))); quit the session from Apollo's web UI")
+                }
+            }
+            cleanedUp = true
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -136,6 +286,8 @@ enum MosaicClientMain {
     @MainActor
     static func main() {
         let options = Options.parse(CommandLine.arguments)
+        if let host = options.pairHost { PairCommand.run(host: host, pin: options.pin) }
+        if let host = options.statusHost { PairCommand.status(host: host) }
         let app = NSApplication.shared
         let delegate = AppDelegate(options: options) // NSApp.delegate is weak; this local keeps it alive
         app.delegate = delegate
