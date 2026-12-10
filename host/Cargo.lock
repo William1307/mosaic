@@ -27,6 +27,7 @@ dependencies = [
 name = "mosaic-fake-client"
 version = "0.1.0"
 dependencies = [
+ "mosaic-hostcore",
  "mosaic-proto",
  "serde_json",
 ]
