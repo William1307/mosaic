@@ -23,3 +23,5 @@ id_rsa*
 id_ed25519*
 credentials*.json
 secrets*
+# Installer build output (installer/build.ps1)
+installer/out/

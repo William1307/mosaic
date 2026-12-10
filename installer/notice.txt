@@ -1,0 +1,19 @@
+Mosaic Host shows your Windows apps as separate windows on your Mac.
+
+This setup installs:
+- Vibepollo 2.18.9, the streaming host Mosaic uses (with its SudoVDA virtual display driver).
+  If another Vibepollo version is installed, it is replaced by 2.18.9, even if yours is newer.
+  Your Vibepollo apps, pairings and settings are kept.
+- The Mosaic agent, which Vibepollo starts when your Mac connects and stops when it disconnects.
+- A "Mosaic" app in Vibepollo, and a firewall rule for TCP port 48100 on private networks.
+
+After setup, pair your Mac in Vibepollo's web UI (https://localhost:47990), as for any Moonlight
+client. Your Windows account must be an administrator.
+
+Uninstalling Mosaic Host removes Mosaic and its Vibepollo app. Vibepollo stays installed; remove
+it from Apps & features if you no longer want it.
+
+Mosaic and Vibepollo are free software under the GNU General Public License v3.
+Source code:
+- Mosaic: https://github.com/William1307/mosaic
+- Vibepollo 2.18.9: https://github.com/Nonary/Vibepollo/tree/2.18.9
