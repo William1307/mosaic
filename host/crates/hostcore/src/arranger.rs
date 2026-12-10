@@ -21,6 +21,9 @@ pub struct ArrangePolicy {
     /// A window in continuous motion for longer than this (animation, an app positioning itself)
     /// stops holding everyone else up and is left where it is until it settles.
     pub max_motion: Duration,
+    /// Make no moves for this long after the canvas changes size: an Apollo session switches
+    /// displays in steps (both, then the virtual one alone), and the in-between canvas is wrong.
+    pub canvas_settle: Duration,
 }
 
 impl Default for ArrangePolicy {
@@ -32,6 +35,7 @@ impl Default for ArrangePolicy {
             fight_window: Duration::from_secs(30),
             pause: Duration::from_secs(60),
             max_motion: Duration::from_secs(10),
+            canvas_settle: Duration::from_secs(3),
         }
     }
 }
@@ -50,6 +54,8 @@ struct Track {
 pub struct Arranger {
     policy: ArrangePolicy,
     tracks: HashMap<u64, Track>,
+    /// Last canvas seen, and when it changed (`None`: the first one, settled from the start).
+    canvas: Option<(Size, Option<Instant>)>,
 }
 
 impl Arranger {
@@ -57,6 +63,7 @@ impl Arranger {
         Self {
             policy,
             tracks: HashMap::new(),
+            canvas: None,
         }
     }
 
@@ -86,6 +93,17 @@ impl Arranger {
         }
         let ids: HashSet<u64> = windows.iter().map(|w| w.id).collect();
         self.tracks.retain(|id, _| ids.contains(id));
+
+        match self.canvas {
+            Some((c, _)) if c != canvas => self.canvas = Some((canvas, Some(now))),
+            None => self.canvas = Some((canvas, None)),
+            _ => {}
+        }
+        if let Some((_, Some(since))) = self.canvas {
+            if now.duration_since(since) < p.canvas_settle {
+                return Vec::new();
+            }
+        }
 
         let in_motion = |t: &Track| now.duration_since(t.changed) < p.settle;
         let restless =
@@ -200,6 +218,27 @@ mod tests {
         assert_eq!(moves.len(), 1);
         apply(&mut ws, &moves);
         assert!(!overlaps(ws[0].rect, ws[1].rect));
+    }
+
+    #[test]
+    fn no_moves_until_a_changed_canvas_settles() {
+        let p = ArrangePolicy::default();
+        let mut a = Arranger::new(p);
+        let t0 = Instant::now();
+        let ws = vec![win(1, 0, 0), win(2, 100, 100)];
+        a.plan(CANVAS, &ws, t0);
+        let wide = Size {
+            width: 3000,
+            height: 800,
+        };
+        let t1 = t0 + MS * 600;
+        assert!(a.plan(wide, &ws, t1).is_empty(), "canvas just changed");
+        assert!(
+            a.plan(CANVAS, &ws, t1 + MS * 500).is_empty(),
+            "changed again"
+        );
+        let t2 = t1 + MS * 500 + p.canvas_settle;
+        assert_eq!(a.plan(CANVAS, &ws, t2).len(), 1, "settled: layout resumes");
     }
 
     #[test]
