@@ -49,7 +49,36 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the decisions behind it ar
 | | |
 |---|---|
 | **Mac** | macOS 14+, Swift 5.10+ toolchain (Xcode or Command Line Tools), Homebrew `openssl@3` |
-| **Windows** | Windows 10/11 with [Apollo](https://github.com/ClassicOldSong/Apollo) (or a fork such as Vibepollo) and a GPU encoder; Rust to build the agent |
+| **Windows** | Windows 10/11 x64 with a GPU encoder. The [installer](#install) brings Vibepollo; Rust only to build the agent yourself |
+
+## Install
+
+**On the Windows PC**, run `MosaicHostSetup-<version>.exe` (one UAC prompt). There is no release yet:
+take it from the "MosaicHostSetup" artifact of a [CI run](https://github.com/William1307/mosaic/actions/workflows/ci.yml),
+or build it on Windows with Inno Setup 6: `pwsh installer/build.ps1` (output in `installer/out/`).
+It installs:
+
+- [Vibepollo](https://github.com/Nonary/Vibepollo) 2.18.9, the streaming server, if that version isn't
+  there yet. A newer Vibepollo gets replaced by 2.18.9.
+- `mosaic-agent.exe` in `C:\Program Files\Mosaic`.
+- A "Mosaic" app in Vibepollo that starts and stops the agent with each session. Your other Vibepollo
+  apps are kept.
+- A firewall rule for the agent (TCP 48100, private networks only).
+
+Unattended: `MosaicHostSetup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log`. Uninstall
+from Settings > Apps ("Mosaic Host"): it removes the agent, its app and its firewall rule, and keeps
+Vibepollo. The installer isn't signed yet, so SmartScreen warns on first run.
+
+**On the Mac** (no app bundle yet; build from source, see [Requirements](#requirements)):
+
+```bash
+cd mac-client
+swift run MosaicClient --pair WINPC                    # type the printed PIN in Vibepollo's web UI
+swift run MosaicClient --host WINPC --stream WINPC --app Mosaic
+```
+
+In Vibepollo's web UI (`https://WINPC:47990`), Client Management, give the Mac the "Launch" permission,
+or starting a session fails with 403.
 
 ## Quick start
 
