@@ -32,14 +32,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, CHILDID_SELF,
-    EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GWL_STYLE,
-    GW_OWNER, MSG, OBJID_WINDOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
-    SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_CAPTION,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync,
+    CHILDID_SELF, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT,
+    GWL_EXSTYLE, GWL_STYLE, GW_OWNER, MSG, OBJID_WINDOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_RESTORE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Window classes that are part of the shell, never apps.
@@ -289,8 +289,10 @@ impl WindowSource for Win32Source {
             if !IsIconic(hwnd).as_bool() {
                 return Ok(false);
             }
-            // Back to its last size and place (Windows moves it onto a remaining display), no focus change.
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            // Back to its last size and place (Windows moves it onto a remaining display), no focus
+            // change. Async: ShowWindow waits for the app, which is busy with the display change
+            // (Firefox took 1.4 s) or may hang, and this runs on the poll thread holding the lock.
+            let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
         }
         Ok(true)
     }

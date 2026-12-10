@@ -81,18 +81,23 @@ pub fn spawn(
                 let changed_at = wait_for_change(changes.as_ref(), interval);
                 let (snap, canvas) = {
                     let mut src = source.lock().unwrap();
-                    let snap = src.snapshot();
+                    let mut snap = src.snapshot();
                     let canvas = src.canvas().unwrap_or(default_canvas);
-                    let listed = snap.windows.iter().map(|w| w.id).collect();
-                    for id in switch.update(canvas, &listed, Instant::now()) {
-                        match src.restore(id) {
+                    let now = Instant::now();
+                    for w in switch.update(canvas, &snap.windows, now) {
+                        match src.restore(w.id) {
                             Ok(true) => {
-                                hlog!("display switch: restored {id}, which Windows minimized")
+                                hlog!(
+                                    "display switch: restoring {}, which Windows minimized",
+                                    w.id
+                                );
+                                switch.hold(w, now);
                             }
                             Ok(false) => {}
-                            Err(e) => hlog!("display switch: restore {id} failed: {e}"),
+                            Err(e) => hlog!("display switch: restore {} failed: {e}", w.id),
                         }
                     }
+                    switch.fill(&mut snap.windows, now);
                     if let Some(a) = arranger.as_mut() {
                         for (id, rect) in a.plan(canvas, &snap.windows, Instant::now()) {
                             match src.move_window(id, rect) {
