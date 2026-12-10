@@ -30,14 +30,14 @@ s = json.load(open(sys.argv[1]))
 ppp = s["pixelsPerPoint"]
 bad = 0
 for w in s["windows"]:
-    r, f = w["canvasRect"], w["macFrame"]
+    r, f = w["canvasRect"], w.get("macFrame")  # nil fields are omitted from the dump
     if not w["macVisible"] or f is None:
         print(f"  MISSING  {w['id']} {w['title']!r}: not shown on the Mac"); bad += 1
         continue
     # Titled windows add a title bar to the frame height, so compare width only, and height >=.
     if abs(f[2] - r["width"] / ppp) > 1 or f[3] + 1 < r["height"] / ppp:
         print(f"  SIZE     {w['id']} {w['title']!r}: canvas {r['width']}x{r['height']} -> mac {f[2]:.0f}x{f[3]:.0f}"); bad += 1
-print(f"  {len(s['windows'])} windows, focus={s['focusedID']}, synced={s['synced']}, problems={bad}")
+print(f"  {len(s['windows'])} windows, focus={s.get('focusedID')}, synced={s['synced']}, problems={bad}")
 sys.exit(1 if bad else 0)
 EOF
 else
