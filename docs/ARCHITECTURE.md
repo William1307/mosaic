@@ -27,7 +27,7 @@ window is translated back to canvas coordinates and injected through the normal 
 
 | Piece | Status | Where |
 |---|---|---|
-| Capture + hardware encode + RTP transport | **reuse** as-is | Apollo (vendor/apollo) |
+| Capture + hardware encode + RTP transport | **reuse** as-is | Vibepollo (vendor/vibepollo, ADR-0007) |
 | Virtual display driver, clipboard sync | **reuse**, configure for a fixed large canvas | Apollo + SudoVDA |
 | Input injection at absolute coordinates | **reuse** | Apollo |
 | Moonlight protocol client library | **reuse** as-is | vendor/moonlight-common-c |

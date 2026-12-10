@@ -86,7 +86,7 @@ Details and method: [docs/perf.md](docs/perf.md).
 | [`protocol/`](protocol/) | Side-channel spec, fixtures and replayable scenarios: the source of truth |
 | [`host/`](host/) | Rust workspace: `proto`, `hostcore` (testable logic), `agent` (Win32), `fake-host`, `fake-client` |
 | [`mac-client/`](mac-client/) | Swift package: `MosaicCore` (pure, tested), `MosaicStream` (Apollo), `MosaicClient` (the app) |
-| [`vendor/`](vendor/) | Upstream submodules (Apollo, moonlight-common-c, moonlight-ios), never edited |
+| [`vendor/`](vendor/) | Upstream submodules (Vibepollo, moonlight-common-c, moonlight-ios), never edited |
 | [`patches/`](patches/) | Changes to vendor code, as patch files |
 | [`tools/`](tools/) | `check.sh` (all checks), `win.sh` (drive the Windows PC over SSH), `snap.sh` (screenshots + state) |
 | [`docs/`](docs/) | Architecture, milestones, ADRs, Windows setup, performance |

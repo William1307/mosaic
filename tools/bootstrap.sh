@@ -13,16 +13,20 @@ if [[ ! -d .git ]]; then
 fi
 
 add_submodule() {
-  local url="$1" path="$2"
+  local url="$1" path="$2" tag="${3:-}"
   if [[ -d "$path/.git" || -f "$path/.git" ]]; then
     echo "have $path"
   else
     say "submodule $path"
     git submodule add --depth 1 "$url" "$path"
+    if [[ -n "$tag" ]]; then
+      git -C "$path" fetch -q --depth 1 origin tag "$tag" && git -C "$path" checkout -q "$tag" && git add "$path"
+    fi
   fi
 }
 # Read-only references. Our changes go in patches/ (see patches/README.md).
-add_submodule https://github.com/ClassicOldSong/Apollo.git vendor/apollo
+# The streamer, pinned to the release Mosaic Host ships (ADR-0007).
+add_submodule https://github.com/Nonary/Vibepollo.git vendor/vibepollo 2.18.9
 add_submodule https://github.com/moonlight-stream/moonlight-common-c.git vendor/moonlight-common-c
 add_submodule https://github.com/moonlight-stream/moonlight-ios.git vendor/moonlight-ios
 # moonlight-common-c's own enet and nanors, compiled into the Mac client (ADR-0006).

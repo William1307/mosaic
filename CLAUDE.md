@@ -1,8 +1,8 @@
 # Mosaic
 
 Mac app that shows individual Windows apps from a Windows host as native-looking Mac windows
-(like Parallels Coherence), streamed Moonlight-style. Video/audio/input go through an
-Apollo (Sunshine fork) stream; this repo adds a **window-sync side channel** and a Mac client
+(like Parallels Coherence), streamed Moonlight-style. Video/audio/input go through a
+Vibepollo (an Apollo/Sunshine fork, ADR-0007) stream; this repo adds a **window-sync side channel** and a Mac client
 that crops each window out of the stream.
 
 Read `docs/ARCHITECTURE.md` once per session if you're touching more than one module.
@@ -15,7 +15,7 @@ Current milestone and its "done when" criteria: `docs/MILESTONES.md`.
 | `protocol/` | Side-channel spec + fixtures + scenarios. **Source of truth.** | JSON | — |
 | `host/` | Cargo workspace: `proto`, `hostcore`, `agent`, `fake-host`, `fake-client` | Rust | agent: Windows; rest: anywhere |
 | `mac-client/` | Swift package: `MosaicCore` (pure, tested) + `MosaicClient` (AppKit app) | Swift | macOS 14+ |
-| `vendor/` | Upstream submodules (Apollo, moonlight-common-c, moonlight-ios). **Read-only.** | C/C++/ObjC | — |
+| `vendor/` | Upstream submodules (Vibepollo, moonlight-common-c, moonlight-ios). **Read-only.** | C/C++/ObjC | — |
 | `patches/` | Our changes to vendor code, as patch files | — | — |
 | `tools/` | Scripts below | bash | macOS/Linux |
 | `docs/adr/` | One file per design decision | — | — |
@@ -55,7 +55,7 @@ cd mac-client && swift run MosaicClient --dump-state /tmp/mosaic-state.json
 
 ## Subagents
 
-- `vendor-explorer`: questions about Apollo/Moonlight source ("where does Apollo pick the capture display?").
+- `vendor-explorer`: questions about Vibepollo/Moonlight source ("where does Vibepollo pick the capture display?").
   Use it instead of reading vendor code yourself; it returns file:line references.
 - `protocol-keeper`: run after any change under `protocol/`, `host/crates/proto`, or `MosaicCore/Messages.swift`.
 - `verifier`: run when you think a task is done. It checks the work against the milestone's
