@@ -44,7 +44,8 @@ const IGNORED_CLASSES: &[&str] = &[
 /// the app's own process owns a child window of it.
 const UWP_FRAME_CLASS: &str = "ApplicationFrameWindow";
 
-/// Standard Win32 menu class: context menus and dropdown menus.
+/// Standard Win32 menu class: context menus and dropdown menus. WinUI apps (Windows 11 Notepad)
+/// use an owned "PopupHost" window instead, which the WS_POPUP rule below classifies as Popup.
 const MENU_CLASS: &str = "#32768";
 
 pub struct Win32Source {
