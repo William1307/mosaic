@@ -11,19 +11,22 @@ use mosaic_proto::{
 };
 use std::io::{self, BufReader};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ServerConfig {
     /// Shown to the client in `hello` (e.g. the Windows computer name).
     pub name: String,
     /// Size of the canvas (virtual display) window rects are relative to.
     pub canvas: Size,
-    /// How often the source is polled for changes.
+    /// How often the source is polled for changes; with `changes`, only a safety net.
     pub poll_interval: Duration,
+    /// Optional "something changed at this instant" signal (the agent's WinEvent hooks):
+    /// the poll loop wakes on it at once instead of waiting for the next interval (ADR-0005).
+    pub changes: Option<Receiver<Instant>>,
 }
 
 pub struct ServerHandle {
@@ -41,7 +44,7 @@ struct Hub {
 /// that live as long as the process.
 pub fn spawn(
     listener: TcpListener,
-    config: ServerConfig,
+    mut config: ServerConfig,
     source: SharedSource,
 ) -> io::Result<ServerHandle> {
     let local_addr = listener.local_addr()?;
@@ -58,17 +61,25 @@ pub fn spawn(
 
     {
         let (hub, source, interval) = (hub.clone(), source.clone(), config.poll_interval);
-        thread::Builder::new()
-            .name("poll".into())
-            .spawn(move || loop {
-                thread::sleep(interval);
+        let changes = config.changes.take();
+        thread::Builder::new().name("poll".into()).spawn(move || {
+            let mut latency = Latency::new(Instant::now());
+            loop {
+                let changed_at = wait_for_change(changes.as_ref(), interval);
                 let snap = source.lock().unwrap().snapshot();
                 let mut h = hub.lock().unwrap();
                 let events = h.tracker.update(snap);
                 for ev in &events {
                     h.clients.retain(|c| c.send(ev.clone()).is_ok());
                 }
-            })?;
+                if let (Some(t), false) = (changed_at, events.is_empty()) {
+                    let now = Instant::now();
+                    if let Some(line) = latency.record(now - t, now) {
+                        hlog!("{line}");
+                    }
+                }
+            }
+        })?;
     }
 
     thread::Builder::new()
@@ -162,6 +173,61 @@ fn handle_client(
     Ok(())
 }
 
+/// Sleeps until a change is signalled or `interval` passes. Returns when the first queued change
+/// happened; the rest of a burst is drained so it costs one snapshot.
+fn wait_for_change(changes: Option<&Receiver<Instant>>, interval: Duration) -> Option<Instant> {
+    let Some(rx) = changes else {
+        thread::sleep(interval);
+        return None;
+    };
+    match rx.recv_timeout(interval) {
+        Ok(first) => {
+            while rx.try_recv().is_ok() {}
+            Some(first)
+        }
+        Err(RecvTimeoutError::Timeout) => None,
+        Err(RecvTimeoutError::Disconnected) => {
+            thread::sleep(interval); // signal source gone: plain polling from here on
+            None
+        }
+    }
+}
+
+const LATENCY_REPORT_EVERY: Duration = Duration::from_secs(10);
+
+/// Change → messages queued for clients, summarized in the log every `LATENCY_REPORT_EVERY`.
+struct Latency {
+    samples: Vec<Duration>,
+    since: Instant,
+}
+
+impl Latency {
+    fn new(now: Instant) -> Self {
+        Self {
+            samples: Vec::new(),
+            since: now,
+        }
+    }
+
+    fn record(&mut self, d: Duration, now: Instant) -> Option<String> {
+        self.samples.push(d);
+        if now.duration_since(self.since) < LATENCY_REPORT_EVERY {
+            return None;
+        }
+        self.samples.sort();
+        let n = self.samples.len();
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let line = format!(
+            "latency change->sent: n={n} median={:.1}ms max={:.1}ms",
+            ms(self.samples[n / 2]),
+            ms(self.samples[n - 1])
+        );
+        self.samples.clear();
+        self.since = now;
+        Some(line)
+    }
+}
+
 const VERSION_MISMATCH: &str = "protocol version mismatch";
 
 fn reply_is_fatal(reply: &Message) -> bool {
@@ -237,17 +303,29 @@ mod tests {
         }
     }
 
-    fn start(src: Arc<Mutex<MemorySource>>) -> SocketAddr {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let cfg = ServerConfig {
+    fn config() -> ServerConfig {
+        ServerConfig {
             name: "test-host".into(),
             canvas: Size {
                 width: 1920,
                 height: 1080,
             },
             poll_interval: Duration::from_millis(10),
-        };
+            changes: None,
+        }
+    }
+
+    fn start_with(src: Arc<Mutex<MemorySource>>, cfg: ServerConfig) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         spawn(listener, cfg, src).unwrap().local_addr
+    }
+
+    fn start(src: Arc<Mutex<MemorySource>>) -> SocketAddr {
+        start_with(src, config())
+    }
+
+    fn skip_snapshot<R: BufRead>(r: &mut R) {
+        while next(r) != Message::SnapshotComplete {}
     }
 
     fn next<R: BufRead>(r: &mut R) -> Message {
@@ -313,6 +391,43 @@ mod tests {
         }
         write_message(&mut s, &Message::FocusWindow { id: 42 }).unwrap();
         assert!(matches!(next(&mut r), Message::Error { message } if message.contains("42")));
+    }
+
+    #[test]
+    fn change_signal_wakes_the_poll_loop_before_the_interval() {
+        let src = Arc::new(Mutex::new(MemorySource::new()));
+        let (tx, rx) = mpsc::channel();
+        let cfg = ServerConfig {
+            poll_interval: Duration::from_secs(30),
+            changes: Some(rx),
+            ..config()
+        };
+        let addr = start_with(src.clone(), cfg);
+        let (_s, mut r) = connect(addr, PROTOCOL_VERSION);
+        skip_snapshot(&mut r);
+
+        let t = Instant::now();
+        src.lock()
+            .unwrap()
+            .apply(&Message::WindowOpened { window: win(7) });
+        tx.send(t).unwrap();
+        assert!(matches!(next(&mut r), Message::WindowOpened { window } if window.id == 7));
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "waited for the poll interval"
+        );
+    }
+
+    #[test]
+    fn latency_is_summarized_not_logged_per_change() {
+        let t0 = Instant::now();
+        let mut l = Latency::new(t0);
+        let ms = Duration::from_millis;
+        assert_eq!(l.record(ms(4), t0 + ms(100)), None);
+        assert_eq!(l.record(ms(9), t0 + ms(200)), None);
+        let line = l.record(ms(2), t0 + LATENCY_REPORT_EVERY).unwrap();
+        assert_eq!(line, "latency change->sent: n=3 median=4.0ms max=9.0ms");
+        assert_eq!(l.record(ms(1), t0 + LATENCY_REPORT_EVERY + ms(1)), None);
     }
 
     #[test]

@@ -91,6 +91,7 @@ fn main() -> ExitCode {
         name,
         canvas,
         poll_interval: Duration::from_millis(poll_ms),
+        changes: None,
     };
     if let Err(e) = spawn(listener, cfg, Arc::new(Mutex::new(source))) {
         hlog!("server failed to start: {e}");

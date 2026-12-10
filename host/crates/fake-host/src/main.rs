@@ -133,6 +133,7 @@ fn main() -> ExitCode {
         name: format!("fake-host ({})", scenario.name),
         canvas: scenario.canvas,
         poll_interval: Duration::from_millis(20),
+        changes: None,
     };
     if let Err(e) = spawn(listener, cfg, source.clone()) {
         eprintln!("error: {e}");
