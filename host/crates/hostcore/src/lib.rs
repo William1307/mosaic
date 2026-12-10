@@ -12,6 +12,7 @@ pub mod layout;
 pub mod log;
 pub mod server;
 pub mod source;
+pub mod tls;
 pub mod tracker;
 
 pub use server::{spawn, ServerConfig, ServerHandle};

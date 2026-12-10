@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 mosaic-proto.workspace = true
 serde_json.workspace = true
+rustls.workspace = true

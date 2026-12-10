@@ -42,6 +42,15 @@ check_wincheck() {
     FAILED+=("wincheck (target missing)")
     return
   fi
+  # ring (rustls, ADR-0008) compiles C for the target, and the Mac has no MSVC headers or lib.exe.
+  # Nothing is linked here, so: ring's own no-libc switch, an empty stdlib.h (ring includes it for
+  # an intrinsic clang knows anyway) and rust-lld's lib.exe mode. The real Windows build is untouched.
+  local shim="$ROOT/host/target/wincheck-shim" lld
+  lld="$(ls "$(rustc --print sysroot)"/lib/rustlib/*/bin/rust-lld | head -1)"
+  mkdir -p "$shim" && : > "$shim/stdlib.h"
+  printf '#!/bin/sh\nexec "%s" -flavor link /lib "$@"\n' "$lld" > "$shim/lib.sh" && chmod +x "$shim/lib.sh"
+  export AR_x86_64_pc_windows_msvc="$shim/lib.sh"
+  export CFLAGS_x86_64_pc_windows_msvc="-DRING_CORE_NOSTDLIBINC -isystem $shim"
   run_in "$ROOT/host" "cargo check (windows)" cargo check -q -p mosaic-agent --target x86_64-pc-windows-msvc
   run_in "$ROOT/host" "cargo clippy (windows)" cargo clippy -q -p mosaic-agent --target x86_64-pc-windows-msvc -- -D warnings
 }

@@ -1,0 +1,50 @@
+{
+  "username": "test",
+  "password": "not-a-real-hash",
+  "salt": "x",
+  "root": {
+    "uniqueid": "00000000-0000-0000-0000-000000000000",
+    "named_devices": [
+      {
+        "name": "Test client",
+        "uuid": "AAAAAAAA-0000-0000-0000-000000000001",
+        "cert": "-----BEGIN CERTIFICATE-----\nMIIC/DCCAeSgAwIBAgIURE34onSM5ofHxTjhjEm+b6t0HHUwDQYJKoZIhvcNAQEL\nBQAwHTEbMBkGA1UEAwwSTW9zYWljIHRlc3QgY2xpZW50MCAXDTI2MTIxMDIyNDMy\nNloYDzIxMjYxMTE2MjI0MzI2WjAdMRswGQYDVQQDDBJNb3NhaWMgdGVzdCBjbGll\nbnQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC6kbi4xiFnOH2SBsqG\n/vdfPbMSoMsbNSk+h2sxHL9RcPpYxRoEJqTWfaoIkgESxxId9iYWCtYRwz6EQkb6\nXotnUOheYltf6jciBLjyT1bpg2q6EqVOaKN+i4MbxaVA/6xkL3eLQlaVhszlFSje\nY4Peq9NND9QgzjQihYC211CXfrQP9AQgIGMpLLolWy22N+8b775wgHYONmHQ+RlO\n1eQtg1h8U5F2CqYoZoUTu2zNoD9CqOYVgrS04QM4WRrl2jf2vhpTs0MqTuIPz137\nBRQYe2yLZBNMHs3/0CtzbltjD2DquT8d+byeuW728hz8ILdMG//GRn71FORA9QVv\n3iP/AgMBAAGjMjAwMB0GA1UdDgQWBBT2djrcZu3AqWKMnaSOxgfsNMjubTAPBgNV\nHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQAsjXUgfiHhvfqwW2jIt4Sh\n2LeLnXrwrhsJ5j+Owd9ZQCNGtoJAh5mlDYjGKbAgH3Hl5Z57eLj8MhD3YZdixNK0\nVWFgaEuF/YVAiBav9/T7yoAEZIOgQixFEdfy0kTm3l7KXNRh86O10qd/UkFq+acW\nm0W/GC/JmOIpXHiR7QH2rOOSA05awrxEoB8D+XC4AOf8tIYRVXMqcFRwKtnFLPun\nBEpUDua2HjDyV1X6h2geLF2vmkhoMTqqV/ymPPV2jNb+3QdQHtNU7mqCIJd0ESlW\nfI8BtYARnmd9eFF1l+BgiBV7JCOGSAApIQBL1hVR1zn+RV5Md+9lgHYozk3aXDlm\n-----END CERTIFICATE-----\n",
+        "enabled": true,
+        "perm": 100663296,
+        "display_mode": "",
+        "allow_client_commands": true,
+        "allow_sleep": false,
+        "always_use_virtual_display": false,
+        "enable_legacy_ordering": true,
+        "requested_resolution_only": false
+      },
+      {
+        "name": "Other test client",
+        "uuid": "BBBBBBBB-0000-0000-0000-000000000002",
+        "cert": "-----BEGIN CERTIFICATE-----\nMIIDCDCCAfCgAwIBAgIUOWePwmVRTF6QmL2FoscHcfZgJgMwDQYJKoZIhvcNAQEL\nBQAwIzEhMB8GA1UEAwwYTW9zYWljIG90aGVyIHRlc3QgY2xpZW50MCAXDTI2MTIx\nMDIyNDMyNloYDzIxMjYxMTE2MjI0MzI2WjAjMSEwHwYDVQQDDBhNb3NhaWMgb3Ro\nZXIgdGVzdCBjbGllbnQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDO\nF/iBk34aD1lNVMPtX2SsOBDNG6JPVgOPk3Neb+FhkkcMe1JfUcYZS+N7Sl7ZxBR/\n5cCl7gA/q2f7OWTwLeB1MBJqu5jWd9TbOjIird7az/goCjMcFfHR7QW6J83HAw5v\ncS+p5R35e2F4D2vgTXlEdLoFArUXe/Uj51TPlvaE3m9W59HoLwtxAwAootXwYndG\nVhL4d8WvtyBm3IOtYnmWTHA6VpGExDa+VvAAZZQVVpaEIuYRjUkjvb3fCQdsr8Th\nzl3CQSN1R9mBodJYHqbri6E+Quc4x6aHXnvbNl6evW1eT39M9c/E3AxtOTWnlVxt\nQdtTvCa7tpQRUZuF7tvRAgMBAAGjMjAwMB0GA1UdDgQWBBQN73272PZNLbdLEWgD\nV+M1iyDGUTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQAZ7s93\n2g7Iz1QaKGRxFzdxDIdHM5zaSlzeHMg88+S+JGLf8PbzEVSuOC0AGRvva1uLOb0W\ntRFD/nkQJbAHLvf4zQqYAV7KPirfJFaajGOYmYikGOr8U1qo3QS6MGw+fK468m3K\nFrLZ4yKd6NVLBKq7X1AUKPXrudktBEPpe6G8JV5wjsvZ9AmnHP1WR3b4su/YjG32\nUPwB75XBq+eT0YQhWci4EpNnBO8Ld3jSF+LFJP1AP0Sozf3XDmz/QSNpe3DBz7Zp\nalIrW2yz0z2dOnkAX1zztKyaWalhjqg+znsVUSg7YFxQvOKVZ3wP/0uRhlvBn2jd\nCjlHUUDNazQdWM0W\n-----END CERTIFICATE-----\n",
+        "enabled": true,
+        "perm": 100663296,
+        "display_mode": "",
+        "allow_client_commands": true,
+        "allow_sleep": false,
+        "always_use_virtual_display": false,
+        "enable_legacy_ordering": true,
+        "requested_resolution_only": false
+      },
+      {
+        "name": "Disabled client",
+        "uuid": "CCCCCCCC-0000-0000-0000-000000000003",
+        "cert": "-----BEGIN CERTIFICATE-----\nMIIC9jCCAd6gAwIBAgIUB9x4MNa4Ap3wMzRXxY16f4myURAwDQYJKoZIhvcNAQEL\nBQAwGjEYMBYGA1UEAwwPTW9zYWljIHN0cmFuZ2VyMCAXDTI2MTIxMDIyNDMyN1oY\nDzIxMjYxMTE2MjI0MzI3WjAaMRgwFgYDVQQDDA9Nb3NhaWMgc3RyYW5nZXIwggEi\nMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDCWl4FpslCXf2sa/tzhlsMsG8W\nT2ketk+SWfRVGdvrUyMEzOq+iyirLyDxTYI0xC7hnUNFcylkE6spwfU2j1TVi/Wo\ns33Qfvt6dfvDKQzFDfZPXXCqmulE0PWNs52Is4ego4FDEGx9+KG5AaVohg2rsLs5\nxVR/Qxv6K8hUOcGv8cXT2toePLNUckI9xcwQtLGX0k9WbCjaGVoHDtPestkHzS4y\nH7eUHPqJ4cCtW7qRM1teHKead9yH80VPPXiQK7nVv5kd6wYjQHa8yOuuGFWHVsI1\nhpKdzY6bb9bNJAVcMK821AJuNJW75gUZAjaTxnpJFDAEo8fBCwukkrxblvKxAgMB\nAAGjMjAwMB0GA1UdDgQWBBQZHDH2Vx62fYd5Hsq0qpRBa/8LeDAPBgNVHRMBAf8E\nBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBaKBKNRHZJG4ebi+jgu7Op4Ima5tFs\nPyczMgKxF0aGHP7MNzh+ytnqLvjJX6//mFUXiELgjmn6hUrX7RSvlfzB62iFo9L0\nLHS4TTlCa/oluEwrDZsy4h9FAkXP498QIENk4YpboF0kaEq2lXSDDTs5TQb9PGU7\nFbyWCs6QXPNQthp5JXtA4SBXsgQC/h/Sof9SxMgxIc/KPEWfkB8v4tKNpfCZhBO6\ny8fte7weKuoehRcGzX/04upuSI2TMgxK564kEc58+fIE7ujpuMwdDp/J4e0VT36l\nne2eWQHOfF+ocRuxjcmr7jgWE3oTK8qlS0pyHMcPyr6+28f1j5cUArnM\n-----END CERTIFICATE-----\n",
+        "enabled": false,
+        "perm": 100663296,
+        "display_mode": "",
+        "allow_client_commands": true,
+        "allow_sleep": false,
+        "always_use_virtual_display": false,
+        "enable_legacy_ordering": true,
+        "requested_resolution_only": false
+      }
+    ],
+    "remote_display_layout": "exclusive"
+  }
+}

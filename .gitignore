@@ -16,6 +16,8 @@ tools/win.env
 !*.env.example
 *.pem
 *.key
+# Public test keys that nothing real trusts (protocol/test-identity/README.md, ADR-0008)
+!protocol/test-identity/*.key
 *.p12
 id_rsa*
 id_ed25519*
