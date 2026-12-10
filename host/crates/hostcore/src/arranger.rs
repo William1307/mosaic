@@ -18,6 +18,9 @@ pub struct ArrangePolicy {
     pub fight_window: Duration,
     /// …so leave it where it wants to be for this long.
     pub pause: Duration,
+    /// A window in continuous motion for longer than this (animation, an app positioning itself)
+    /// stops holding everyone else up and is left where it is until it settles.
+    pub max_motion: Duration,
 }
 
 impl Default for ArrangePolicy {
@@ -28,6 +31,7 @@ impl Default for ArrangePolicy {
             max_moves: 3,
             fight_window: Duration::from_secs(30),
             pause: Duration::from_secs(60),
+            max_motion: Duration::from_secs(10),
         }
     }
 }
@@ -36,6 +40,8 @@ impl Default for ArrangePolicy {
 struct Track {
     rect: Rect,
     changed: Instant,
+    /// When the current run of changes began (each change less than `settle` after the last).
+    motion_since: Instant,
     moves: Vec<Instant>,
     paused_until: Option<Instant>,
 }
@@ -62,10 +68,14 @@ impl Arranger {
             let t = self.tracks.entry(w.id).or_insert(Track {
                 rect: w.rect,
                 changed: now,
+                motion_since: now,
                 moves: Vec::new(),
                 paused_until: None,
             });
             if t.rect != w.rect {
+                if now.duration_since(t.changed) >= p.settle {
+                    t.motion_since = now;
+                }
                 t.rect = w.rect;
                 t.changed = now;
             }
@@ -78,8 +88,10 @@ impl Arranger {
         self.tracks.retain(|id, _| ids.contains(id));
 
         let in_motion = |t: &Track| now.duration_since(t.changed) < p.settle;
-        // Fought us: keeps the spot it insists on, the others avoid it.
-        let fixed = |t: &Track| t.paused_until.is_some();
+        let restless =
+            |t: &Track| in_motion(t) && now.duration_since(t.motion_since) > p.max_motion;
+        // Fought us, or never stops moving: keeps its spot, the others avoid it.
+        let fixed = |t: &Track| t.paused_until.is_some() || restless(t);
 
         // Something still in motion (user drag, our own move not settled or ignored): moving its
         // neighbours now would chase it, so wait.
@@ -263,6 +275,32 @@ mod tests {
         // Only moves actually made are counted: the refused 4th one isn't, window 1's is.
         assert_eq!(a.tracks[&2].moves.len(), p.max_moves);
         assert_eq!(a.tracks[&1].moves.len(), 1);
+    }
+
+    #[test]
+    fn a_window_that_never_stops_moving_does_not_block_the_others() {
+        let p = ArrangePolicy::default();
+        let mut a = Arranger::new(p);
+        let t0 = Instant::now();
+        // 1 and 2 overlap; 3 (far away) animates every 100 ms, forever.
+        let mut ws = vec![win(1, 0, 0), win(2, 100, 100), win(3, 600, 400)];
+        let mut moves = Vec::new();
+        let mut t = t0;
+        while moves.is_empty() && t < t0 + 3 * p.max_motion {
+            t += MS * 100;
+            ws[2].rect.y = if ws[2].rect.y == 400 { 401 } else { 400 };
+            moves = a.plan(CANVAS, &ws, t);
+        }
+        assert!(
+            t > t0 + p.max_motion,
+            "moved while the animation was still young"
+        );
+        assert!(
+            t < t0 + p.max_motion + p.settle,
+            "waited too long: {:?}",
+            t - t0
+        );
+        assert_eq!(moves.iter().map(|m| m.0).collect::<Vec<_>>(), [2]);
     }
 
     #[test]
