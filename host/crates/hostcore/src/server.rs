@@ -168,6 +168,13 @@ fn reply_is_fatal(reply: &Message) -> bool {
     matches!(reply, Message::Error { message } if message.starts_with(VERSION_MISMATCH))
 }
 
+/// Failed commands are logged here (the agent has no console) and returned to the client.
+fn command_error(peer: SocketAddr, what: &str, res: Result<(), String>) -> Option<Message> {
+    let message = res.err()?;
+    hlog!("{peer}: {what} failed: {message}");
+    Some(Message::Error { message })
+}
+
 /// Returns a message to send back to this client, if any.
 fn handle_command(msg: Message, source: &SharedSource, peer: SocketAddr) -> Option<Message> {
     match msg {
@@ -185,18 +192,12 @@ fn handle_command(msg: Message, source: &SharedSource, peer: SocketAddr) -> Opti
                 ),
             })
         }
-        Message::FocusWindow { id } => source
-            .lock()
-            .unwrap()
-            .focus(id)
-            .err()
-            .map(|e| Message::Error { message: e }),
-        Message::CloseWindow { id } => source
-            .lock()
-            .unwrap()
-            .close(id)
-            .err()
-            .map(|e| Message::Error { message: e }),
+        Message::FocusWindow { id } => {
+            command_error(peer, "focus", source.lock().unwrap().focus(id))
+        }
+        Message::CloseWindow { id } => {
+            command_error(peer, "close", source.lock().unwrap().close(id))
+        }
         Message::Error { message } => {
             hlog!("{peer}: client reported error: {message}");
             None
