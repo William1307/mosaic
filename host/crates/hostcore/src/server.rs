@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 pub struct ServerConfig {
     /// Shown to the client in `hello` (e.g. the Windows computer name).
     pub name: String,
-    /// Size of the canvas (virtual display) window rects are relative to.
+    /// Size of the canvas (virtual display) window rects are relative to, unless the source
+    /// reports its own (`WindowSource::canvas`).
     pub canvas: Size,
     /// How often the source is polled for changes; with `changes`, only a safety net.
     pub poll_interval: Duration,
@@ -41,6 +42,8 @@ pub type SharedSource = Arc<Mutex<dyn WindowSource>>;
 struct Hub {
     tracker: Tracker,
     clients: Vec<Sender<Message>>,
+    /// Canvas as of the last poll; sent in each new client's `hello`.
+    canvas: Size,
 }
 
 /// Start serving on `listener`. Returns immediately; work happens on background threads
@@ -54,25 +57,30 @@ pub fn spawn(
     let hub = Arc::new(Mutex::new(Hub {
         tracker: Tracker::new(),
         clients: Vec::new(),
+        canvas: config.canvas,
     }));
 
     // Prime the tracker so the first client gets a real snapshot, not an empty one.
     {
-        let snap = source.lock().unwrap().snapshot();
-        hub.lock().unwrap().tracker.update(snap);
+        let mut src = source.lock().unwrap();
+        let snap = src.snapshot();
+        let mut h = hub.lock().unwrap();
+        h.canvas = src.canvas().unwrap_or(config.canvas);
+        h.tracker.update(snap);
     }
 
     {
         let (hub, source, interval) = (hub.clone(), source.clone(), config.poll_interval);
-        let (changes, canvas) = (config.changes.take(), config.canvas);
+        let (changes, default_canvas) = (config.changes.take(), config.canvas);
         let mut arranger = config.layout.map(Arranger::new);
         thread::Builder::new().name("poll".into()).spawn(move || {
             let mut latency = Latency::new(Instant::now());
             loop {
                 let changed_at = wait_for_change(changes.as_ref(), interval);
-                let snap = {
+                let (snap, canvas) = {
                     let mut src = source.lock().unwrap();
                     let snap = src.snapshot();
+                    let canvas = src.canvas().unwrap_or(default_canvas);
                     if let Some(a) = arranger.as_mut() {
                         for (id, rect) in a.plan(canvas, &snap.windows, Instant::now()) {
                             match src.move_window(id, rect) {
@@ -81,9 +89,22 @@ pub fn spawn(
                             }
                         }
                     }
-                    snap
+                    (snap, canvas)
                 };
                 let mut h = hub.lock().unwrap();
+                if canvas != h.canvas {
+                    // shortcut: protocol v1 can't tell connected clients the new size, so they keep
+                    // their hello canvas; the Mac crops with the size it launched Apollo at instead.
+                    // Add a canvas message when a client needs the live size (e.g. several displays).
+                    hlog!(
+                        "canvas changed: {}x{} -> {}x{} (new clients get the new size)",
+                        h.canvas.width,
+                        h.canvas.height,
+                        canvas.width,
+                        canvas.height
+                    );
+                    h.canvas = canvas;
+                }
                 let events = h.tracker.update(snap);
                 for ev in &events {
                     h.clients.retain(|c| c.send(ev.clone()).is_ok());
@@ -128,16 +149,16 @@ fn handle_client(
     hlog!("client connected: {peer}");
 
     let (tx, rx) = mpsc::channel::<Message>();
-    tx.send(Message::Hello(Hello {
-        protocol: PROTOCOL_VERSION,
-        role: Role::Host,
-        name: config.name.clone(),
-        canvas: Some(config.canvas),
-    }))
-    .ok();
-    // Snapshot and registration under one lock, so no event falls between them.
+    // Hello, snapshot and registration under one lock, so no event falls between them.
     {
         let mut h = hub.lock().unwrap();
+        tx.send(Message::Hello(Hello {
+            protocol: PROTOCOL_VERSION,
+            role: Role::Host,
+            name: config.name.clone(),
+            canvas: Some(h.canvas),
+        }))
+        .ok();
         for m in h.tracker.snapshot_messages() {
             tx.send(m).ok();
         }
@@ -367,6 +388,30 @@ mod tests {
         .unwrap();
         let r = BufReader::new(s.try_clone().unwrap());
         (s, r)
+    }
+
+    #[test]
+    fn hello_reports_the_canvas_the_source_has_now() {
+        let src = Arc::new(Mutex::new(MemorySource::new()));
+        let addr = start(src.clone());
+        let (_s1, mut r1) = connect(addr, PROTOCOL_VERSION);
+        assert!(matches!(next(&mut r1), Message::Hello(h) if h.canvas == Some(config().canvas)));
+        skip_snapshot(&mut r1);
+
+        // Apollo's virtual display replaces the desktop: the next poll sees the new size.
+        let display = Size {
+            width: 3840,
+            height: 2160,
+        };
+        {
+            let mut s = src.lock().unwrap();
+            s.set_canvas(display);
+            s.apply(&Message::WindowOpened { window: win(1) });
+        }
+        assert!(matches!(next(&mut r1), Message::WindowOpened { .. })); // that poll ran
+
+        let (_s2, mut r2) = connect(addr, PROTOCOL_VERSION);
+        assert!(matches!(next(&mut r2), Message::Hello(h) if h.canvas == Some(display)));
     }
 
     #[test]

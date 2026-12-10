@@ -70,6 +70,21 @@ impl Win32Source {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
+        let mut source = Self {
+            origin: (0, 0),
+            canvas: Size {
+                width: 0,
+                height: 0,
+            },
+        };
+        source.read_virtual_screen();
+        source
+    }
+
+    /// The canvas is the whole virtual screen. During an Apollo session that is the virtual
+    /// display alone (Vibepollo turns the physical monitors off and moves every window onto it),
+    /// so it is re-read on every snapshot.
+    fn read_virtual_screen(&mut self) {
         let (x, y, w, h) = unsafe {
             (
                 GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -78,17 +93,11 @@ impl Win32Source {
                 GetSystemMetrics(SM_CYVIRTUALSCREEN),
             )
         };
-        Self {
-            origin: (x, y),
-            canvas: Size {
-                width: w.max(0) as u32,
-                height: h.max(0) as u32,
-            },
-        }
-    }
-
-    pub fn canvas(&self) -> Size {
-        self.canvas
+        self.origin = (x, y);
+        self.canvas = Size {
+            width: w.max(0) as u32,
+            height: h.max(0) as u32,
+        };
     }
 
     fn describe(&self, hwnd: HWND) -> Option<Window> {
@@ -167,6 +176,7 @@ impl Win32Source {
 
 impl WindowSource for Win32Source {
     fn snapshot(&mut self) -> Snapshot {
+        self.read_virtual_screen();
         let mut handles: Vec<HWND> = Vec::with_capacity(256);
         unsafe {
             // EnumWindows walks top-level windows in z-order, topmost first.
@@ -256,6 +266,10 @@ impl WindowSource for Win32Source {
             )
             .map_err(|e| format!("SetWindowPos {id}: {e}"))
         }
+    }
+
+    fn canvas(&self) -> Option<Size> {
+        Some(self.canvas)
     }
 }
 

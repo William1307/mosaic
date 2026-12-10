@@ -1,7 +1,7 @@
 //! Where window state comes from. The Windows agent implements [`WindowSource`] with
 //! Win32 calls; tests and the fake host use [`MemorySource`].
 
-use mosaic_proto::{Message, Rect, Window};
+use mosaic_proto::{Message, Rect, Size, Window};
 use std::collections::BTreeMap;
 
 /// Everything the host knows at one instant.
@@ -22,6 +22,11 @@ pub trait WindowSource: Send {
     fn close(&mut self, id: u64) -> Result<(), String>;
     /// Layout wants `id` at `rect` (same coordinates as `Window::rect`). Size is not changed.
     fn move_window(&mut self, id: u64, rect: Rect) -> Result<(), String>;
+    /// Canvas size as of the last `snapshot`, if the source knows it (the agent's desktop changes
+    /// when Apollo adds its virtual display). `None`: `ServerConfig::canvas` is used.
+    fn canvas(&self) -> Option<Size> {
+        None
+    }
 }
 
 /// In-memory source driven by protocol messages. Used by the fake host (scenario replay)
@@ -31,6 +36,7 @@ pub struct MemorySource {
     windows: BTreeMap<u64, Window>,
     order: Vec<u64>,
     focus: Option<u64>,
+    canvas: Option<Size>,
 }
 
 impl MemorySource {
@@ -52,6 +58,11 @@ impl MemorySource {
             Message::FocusChanged { id } => self.focus = *id,
             _ => {}
         }
+    }
+
+    /// Pretend the host's desktop changed size (e.g. Apollo's virtual display appeared).
+    pub fn set_canvas(&mut self, canvas: Size) {
+        self.canvas = Some(canvas);
     }
 
     pub fn reset(&mut self) {
@@ -101,5 +112,9 @@ impl WindowSource for MemorySource {
         let w = self.windows.get_mut(&id).ok_or(format!("no window {id}"))?;
         (w.rect.x, w.rect.y) = (rect.x, rect.y);
         Ok(())
+    }
+
+    fn canvas(&self) -> Option<Size> {
+        self.canvas
     }
 }

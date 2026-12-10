@@ -29,6 +29,7 @@ fn main() -> ExitCode {
 #[cfg(windows)]
 fn main() -> ExitCode {
     use mosaic_hostcore::arranger::ArrangePolicy;
+    use mosaic_hostcore::source::WindowSource;
     use mosaic_hostcore::{hlog, log, spawn, ServerConfig};
     use mosaic_proto::DEFAULT_PORT;
     use std::net::TcpListener;
@@ -82,7 +83,9 @@ fn main() -> ExitCode {
     }
 
     let source = win::Win32Source::new();
-    let canvas = source.canvas();
+    let canvas = source
+        .canvas()
+        .expect("Win32Source always knows its canvas");
     hlog!(
         "mosaic-agent {} starting: canvas {}x{}",
         env!("CARGO_PKG_VERSION"),
