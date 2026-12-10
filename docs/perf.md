@@ -1,0 +1,49 @@
+# Stream performance (M4)
+
+Measured 2026-12-10 on the dev setup: Vibepollo on DESKTOP-OVVEDFH (wired LAN) → MacBook Pro
+(3456x2234 Retina), `MosaicClient --stream … --size WxH`, HEVC, 60 fps requested, 30 Mbit/s cap.
+Numbers come from the client's 5 s stats line: frames and bytes received, and Apollo's per-frame
+`frameHostProcessingLatency` (capture → send on the host, which includes the NVENC encode).
+
+Each session: about 20 s idle desktop, then 40 s with a maximized test window redrawing scrolling
+colour bars and random blocks (a PowerShell WinForms timer, which reaches about 32 fps).
+
+| Canvas | Mpx | Idle fps | Idle Mbit/s | Motion fps | Motion Mbit/s (avg / max) | Host capture→send (median, range) |
+|---|---|---|---|---|---|---|
+| 1920x1080 | 2.1 | 18.9 | 4.7 | 32.3 | 4.6 / 6.4 | 2.0 ms (2.0–3.0) |
+| 2560x1600 | 4.1 | 18.5 | 3.7 | 32.2 | 4.2 / 6.3 | 3.4 ms (3.3–6.0) |
+| 3456x2234 | 7.7 | 19.5 | 3.5 | 32.4 | 4.9 / 5.1 | 5.8 ms (5.5–10.4) |
+
+## What it says
+
+- **Host time grows with the pixel count**, about 0.75 ms per megapixel, and stays far below a
+  16.7 ms frame even at the Mac's full resolution. The canvas size is not limited by encode time.
+- **Bandwidth follows what changes, not the canvas size.** Apollo only sends frames when the screen
+  changes, so the fps column is the content's rate, not 60. A mostly static desktop of windows costs
+  a few Mbit/s at any size. An earlier session with only Notepad in front measured 0.6 Mbit/s at 3456x2234.
+- No IDR requests (no lost frames) in any session.
+
+## Window moves: rect vs video
+
+`MosaicClient --stream … --probe-moves` (MosaicCore `MoveProbe`) logs, for each window move, how long
+after the Mac applied the new rect the first decoded frame showing the window there arrived. Notepad
+was jumped 12 times between two positions that don't overlap at 3456x2234; 11 moves were measured
+(the first started from an overlapping position).
+
+| | min | median | max |
+|---|---|---|---|
+| video after rect | 10.8 ms | 13.2 ms | 29.6 ms |
+
+- The video always followed within 2 frame periods at 60 Hz (33.3 ms), and no other frame came in
+  between ("0 stale frames"), so the next decoded frame after a rect change was always the one that showed it.
+- The rect always came first (side channel ~1 ms, video ~6 ms on the host plus decode). Until that
+  frame arrives, the Mac window has already moved and draws its new rect from the old frame: about one
+  frame of wrong content per move. Applying rect changes on the next decoded frame would remove it.
+
+## Not measured
+
+- **A hard-to-encode worst case.** The test pattern is mostly flat bars that the encoder predicts
+  easily. A full-screen video or fast scrolling would cost more and may hit the 30 Mbit/s cap.
+- **60 fps content.** The test window only reaches about 32 fps.
+- **Mac decode and display time**, and end-to-end latency (input → photon). These belong to M5.
+- Wi-Fi.
