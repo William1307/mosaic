@@ -7,7 +7,7 @@ import MosaicStream
 ///
 ///   swift run MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]
 ///   swift run MosaicClient --pair APOLLO_HOST [--pin NNNN]
-///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--fps N] [--bitrate KBPS] [--save-frame PNG]
+///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG]
 struct Options {
     var host = "127.0.0.1"
     var port = defaultPort
@@ -23,6 +23,8 @@ struct Options {
     var statusHost: String?
     /// Video from Apollo on this (paired) host instead of SyntheticVideo.
     var streamHost: String?
+    /// Virtual display size in pixels; default: the Mac main screen's (one canvas pixel per Mac pixel).
+    var size: Size?
     var fps = 60
     var bitrateKbps = 30_000
     /// Write the latest decoded canvas frame here every 5 s (to see what Apollo sends).
@@ -62,6 +64,10 @@ struct Options {
             case "--stream":
                 guard let v = it.next() else { fail("--stream needs a host") }
                 o.streamHost = v
+            case "--size":
+                let parts = it.next()?.split(separator: "x").compactMap { Int($0) } ?? []
+                guard parts.count == 2, parts.allSatisfy({ (64...8192).contains($0) }) else { fail("--size needs WxH, e.g. 1920x1080") }
+                o.size = Size(width: parts[0], height: parts[1])
             case "--fps":
                 guard let v = it.next(), let n = Int(v), (1...240).contains(n) else { fail("--fps needs 1...240") }
                 o.fps = n
@@ -75,7 +81,7 @@ struct Options {
                 print("usage: MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]")
                 print("       MosaicClient --pair APOLLO_HOST [--pin NNNN]")
                 print("       MosaicClient --status APOLLO_HOST")
-                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--fps N] [--bitrate KBPS] [--save-frame PNG]")
+                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG]")
                 exit(0)
             default:
                 fail("unknown argument \(flag)")
@@ -186,7 +192,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateSyntheticVideo(_ manager: WindowManager) {
         guard let canvas = manager.registry.host?.canvas, let decoder else { return }
         if apollo != nil {
-            if !streamRequested { startStream(canvas: canvas) }
+            if !streamRequested, let screen = NSScreen.main {
+                // The virtual display gets the Mac screen's size: one canvas pixel = one Mac pixel.
+                // The agent reports rects on that display once Vibepollo has made it the only one.
+                let points = Vec2(x: screen.frame.width, y: screen.frame.height)
+                let size = options.size ?? manager.mapping.canvasSize(ofPoints: points)
+                renderer?.streamCanvas = size
+                startStream(canvas: size)
+            }
             return
         }
         if synthetic == nil {
@@ -195,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         synthetic?.render(manager.registry.orderedWindows)
     }
 
-    /// Launch Apollo on a virtual display the size of the canvas, then connect (ADR-0006).
+    /// Launch Apollo on a virtual display of `canvas` pixels, then connect (ADR-0006).
     private func startStream(canvas: Size) {
         guard let (host, identity) = apollo, let decoder else { return }
         streamRequested = true

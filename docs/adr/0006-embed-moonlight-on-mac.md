@@ -49,9 +49,11 @@ every NSWindow draw its own rectangle of the frame. Findings (vendor-explorer, p
 - **Render**: each window's content view is a `CAMetalLayer` view that draws one quad sampling
   `CanvasMapping.textureRect(of:canvas:)` from the latest texture. All windows share one device and
   command queue, and redraw when a new frame arrives.
-- **Canvas**: the client launches with `mode=<canvas width>x<canvas height>x<fps>&virtualDisplay=1`.
-  The agent learns the virtual display and reports the canvas relative to it, and windows are moved
-  onto it by the M3 layout. This is a host change of its own, done after the Mac side works.
+- **Canvas**: the client launches with `mode=<Mac screen width>x<height in pixels>x<fps>&virtualDisplay=1`,
+  so one canvas pixel is one Mac pixel. Vibepollo turns the physical monitors off for the session
+  and moves every window onto the virtual display, so the agent's canvas (the virtual screen,
+  re-read on every snapshot) becomes that display. The renderer uses the launch size, not the
+  hello canvas, which was measured before the display existed. Protocol v1 has no canvas update.
 - **Pure logic goes in MosaicCore** with tests: Annex B → length-prefixed NAL conversion and
   parameter-set extraction, `/serverinfo` and `/launch` response parsing, launch URL building.
 - **Testing without Windows**: a synthetic video source on the Mac encodes frames with

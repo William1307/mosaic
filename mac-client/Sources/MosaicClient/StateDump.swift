@@ -60,7 +60,7 @@ final class StateDump {
         }
         let state = State(
             host: reg.host?.name,
-            canvas: reg.host?.canvas,
+            canvas: manager.renderer.canvas, // what the crops use
             synced: reg.isSynced,
             focusedID: reg.focusedID,
             pixelsPerPoint: manager.mapping.pixelsPerPoint,

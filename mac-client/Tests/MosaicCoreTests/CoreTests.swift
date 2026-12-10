@@ -99,6 +99,11 @@ final class CanvasMappingTests: XCTestCase {
         XCTAssertEqual(outside.y, 599)
     }
 
+    func testCanvasSizeOfScreen() {
+        // 14" MacBook Pro: 1728x1117 points at 2x.
+        XCTAssertEqual(CanvasMapping(pixelsPerPoint: 2).canvasSize(ofPoints: Vec2(x: 1728, y: 1117)), Size(width: 3456, height: 2234))
+    }
+
     func testTextureRect() {
         let rect = CanvasMapping.textureRect(of: win(1, x: 960, y: 540, w: 960, h: 540), canvas: Size(width: 1920, height: 1080))
         XCTAssertEqual(rect, UnitRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))

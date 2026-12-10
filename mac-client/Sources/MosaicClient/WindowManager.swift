@@ -32,7 +32,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             switch change {
             case .hostHello(let hello):
                 closeAll()
-                renderer.canvas = hello.canvas
+                renderer.helloCanvas = hello.canvas
                 let canvas = hello.canvas.map { "\($0.width)x\($0.height)" } ?? "?"
                 mosaicLog("host \(hello.name) (protocol \(hello.protocolVersion), canvas \(canvas))")
                 if hello.protocolVersion != protocolVersion {

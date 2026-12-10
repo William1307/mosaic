@@ -43,6 +43,11 @@ public struct CanvasMapping: Equatable, Sendable {
         Vec2(x: Double(window.rect.width) / pixelsPerPoint, y: Double(window.rect.height) / pixelsPerPoint)
     }
 
+    /// Canvas size that covers `points` (e.g. the Mac screen) at one canvas pixel per Mac pixel.
+    public func canvasSize(ofPoints points: Vec2) -> Size {
+        Size(width: Int((points.x * pixelsPerPoint).rounded()), height: Int((points.y * pixelsPerPoint).rounded()))
+    }
+
     /// Offset of `child` from `owner`'s top-left, in points. Used to keep dialogs and menus
     /// where they belong relative to their parent, wherever the parent sits on the Mac.
     public func offset(of child: RemoteWindow, from owner: RemoteWindow) -> Vec2 {

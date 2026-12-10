@@ -12,8 +12,12 @@ final class CanvasRenderer {
     let pipeline: MTLRenderPipelineState
     /// Latest decoded frame of the whole canvas.
     var frame: DecodedFrame?
-    /// Canvas size from the host's hello; the texture may be a scaled copy of it.
-    var canvas: Size?
+    /// Canvas size from the host's hello; the texture may be a scaled copy of it (synthetic video).
+    var helloCanvas: Size?
+    /// Size Apollo's virtual display was launched at. Wins over hello, which the agent measured
+    /// before that display existed (and a reconnect mid-stream must not undo it).
+    var streamCanvas: Size?
+    var canvas: Size? { streamCanvas ?? helloCanvas }
 
     // Draws a quad covering the drawable, sampling rect (x, y, w, h in 0...1, origin top-left).
     private static let shader = """
