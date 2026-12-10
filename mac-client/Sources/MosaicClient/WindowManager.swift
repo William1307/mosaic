@@ -15,8 +15,9 @@ final class WindowManager: NSObject, NSWindowDelegate {
     var onChange: (() -> Void)?
 
     private let send: (Message) -> Void
-    /// Set while we apply a focus change that came from the host, so we don't echo it back.
-    private var applyingHostFocus = false
+    /// Set while we apply host changes: AppKit key-window moves then (e.g. a new key window
+    /// picked when the key one closes) aren't user requests, so they must not be sent back.
+    private var applyingHost = false
 
     init(mapping: CanvasMapping, send: @escaping (Message) -> Void) {
         self.mapping = mapping
@@ -24,6 +25,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     func handle(_ message: Message) {
+        applyingHost = true
+        defer { applyingHost = false }
         for change in registry.apply(message) {
             switch change {
             case .hostHello(let hello):
@@ -97,8 +100,6 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func focus(_ id: UInt64?) {
         guard let id, let window = nsWindows[id] else { return }
-        applyingHostFocus = true
-        defer { applyingHostFocus = false }
         if window.canBecomeKey {
             window.makeKeyAndOrderFront(nil)
         } else {
@@ -109,11 +110,11 @@ final class WindowManager: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate (Mac → host)
 
     func windowDidBecomeKey(_ notification: Notification) {
-        guard !applyingHostFocus,
+        guard !applyingHost,
               let window = notification.object as? NSWindow,
               let id = id(of: window),
-              registry.focusedID != id else { return }
-        send(.focusWindow(id))
+              let request = registry.focusRequest(macKey: id) else { return }
+        send(request)
     }
 
     /// The red close button asks the host; the window disappears when the host says it closed.
