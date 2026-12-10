@@ -61,6 +61,23 @@ the same `global_prep_cmd` / per-app `prep-cmd`, `detached` and `state-cmd` sett
 - `undo` doesn't run on pause, so a paused session keeps the agent running until `/cancel` (state-cmd
   can stop and restart it if that matters).
 
+## Live test on Vibepollo 2.18.9 (2026-12-10)
+A temporary "Mosaic" app whose prep-cmd `do`/`undo` logged its context, launched with
+`MosaicClient --stream HOST --app Mosaic`:
+- `do` ran as the console user (`desktop-ovvedfh\kris`, session 1) with the user's TEMP and USERPROFILE,
+  with the virtual display already the only screen, and `APOLLO_APP_STATUS=STARTING`.
+- `undo` ran on the client's `/cancel`, 53 s later, with `APOLLO_APP_STATUS=TERMINATING`.
+- Variables: `APOLLO_CLIENT_UUID`, `_NAME`, `_WIDTH`/`_HEIGHT`, `_RENDER_WIDTH`/`_HEIGHT`, `_FPS` (×1000),
+  `_SCALE_FACTOR`, `_HDR`, `_HOST_AUDIO`, `_ENABLE_SOPS`, `_GCMAP`, `_AUDIO_CONFIGURATION`, and
+  `APOLLO_APP_ID`, `_UUID`, `_NAME`, `_STATUS`. Still no display name.
+- **A hand edit of apps.json is not seen until the service restarts** (or the web UI saves). A new app
+  needs a `uuid` in a version-2 file. The installer writes apps.json and then restarts `ApolloService`.
+- **A console command shows a window and takes focus**, even with `powershell -WindowStyle Hidden`:
+  Windows Terminal is the default console. So `do`/`undo` call the GUI-subsystem agent directly
+  (`mosaic-agent.exe`, `mosaic-agent.exe --stop`), never a shell.
+- `/applist` IDs come from a hash of the name and image, so clients look the app up by name (or
+  `UUID`) and launch it by the ID they just read.
+
 ## Alternatives considered
 - **Two separate installs (today):** simplest for us, worst for users, and it leaves the agent running
   and listening all the time.
