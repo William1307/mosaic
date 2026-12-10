@@ -77,12 +77,16 @@ impl Arranger {
         let ids: HashSet<u64> = windows.iter().map(|w| w.id).collect();
         self.tracks.retain(|id, _| ids.contains(id));
 
-        // Something still in motion (user drag, animation, our own move not settled or ignored):
-        // moving its neighbours now would chase it, so wait.
+        let in_motion = |t: &Track| now.duration_since(t.changed) < p.settle;
+        // Fought us: keeps the spot it insists on, the others avoid it.
+        let fixed = |t: &Track| t.paused_until.is_some();
+
+        // Something still in motion (user drag, our own move not settled or ignored): moving its
+        // neighbours now would chase it, so wait.
         let moving = windows.iter().filter(|w| packs(w)).any(|w| {
             let t = &self.tracks[&w.id];
-            t.paused_until.is_none()
-                && (now.duration_since(t.changed) < p.settle
+            !fixed(t)
+                && (in_motion(t)
                     || t.moves
                         .last()
                         .is_some_and(|m| now.duration_since(*m) < p.min_interval))
@@ -90,41 +94,47 @@ impl Arranger {
         if moving {
             return Vec::new();
         }
-        // Apps that fought us keep the spot they insist on; the others avoid them.
-        let pinned: HashSet<u64> = windows
+        let mut pinned: HashSet<u64> = windows
             .iter()
-            .filter(|w| self.tracks[&w.id].paused_until.is_some())
+            .filter(|w| fixed(&self.tracks[&w.id]))
             .map(|w| w.id)
             .collect();
         // Windows that have been stable longest keep their spot; newcomers and movers yield.
         let mut ordered = windows.to_vec();
         ordered.sort_by_key(|w| self.tracks[&w.id].changed);
 
-        let mut moves = layout(canvas, &ordered, &pinned);
-        // Owned windows only ride along with their owner, so only packed windows can fight.
-        let mut stopped = HashSet::new();
-        for (id, _) in &moves {
-            let Some(w) = windows.iter().find(|w| w.id == *id).filter(|w| packs(w)) else {
-                continue;
-            };
-            let t = self.tracks.get_mut(id).expect("tracked above");
-            if t.moves.len() >= p.max_moves {
-                t.paused_until = Some(now + p.pause);
-                hlog!(
-                    "layout: {} {:?} keeps moving back; leaving it alone for {:?}",
-                    w.process,
-                    w.title,
-                    p.pause
-                );
-                stopped.insert(*id);
-            } else {
-                t.moves.push(now);
+        // Pin windows that used up their moves and re-plan until none does, so owned windows of a
+        // fighter stay put and the moves we count are the ones we actually make.
+        let moves = loop {
+            let moves = layout(canvas, &ordered, &pinned);
+            let mut stopped = false;
+            for w in windows.iter().filter(|w| packs(w)) {
+                let t = self.tracks.get_mut(&w.id).expect("tracked above");
+                if t.moves.len() >= p.max_moves && moves.iter().any(|m| m.0 == w.id) {
+                    t.paused_until = Some(now + p.pause);
+                    pinned.insert(w.id);
+                    stopped = true;
+                    hlog!(
+                        "layout: {} {:?} keeps moving back; leaving it alone for {:?}",
+                        w.process,
+                        w.title,
+                        p.pause
+                    );
+                }
             }
-        }
-        if !stopped.is_empty() {
-            // Re-plan with the fighters pinned, so their owned windows stay put too.
-            let pinned: HashSet<u64> = pinned.union(&stopped).copied().collect();
-            moves = layout(canvas, &ordered, &pinned);
+            if !stopped {
+                break moves;
+            }
+        };
+        // Owned windows only ride along with their owner, so only packed windows are counted.
+        for w in windows.iter().filter(|w| packs(w)) {
+            if moves.iter().any(|m| m.0 == w.id) {
+                self.tracks
+                    .get_mut(&w.id)
+                    .expect("tracked above")
+                    .moves
+                    .push(now);
+            }
         }
         moves
     }
@@ -250,6 +260,9 @@ mod tests {
         // Window 1 made room for the app that insisted, and they no longer overlap.
         assert_eq!(ws[1].rect, home);
         assert!(!overlaps(ws[0].rect, ws[1].rect));
+        // Only moves actually made are counted: the refused 4th one isn't, window 1's is.
+        assert_eq!(a.tracks[&2].moves.len(), p.max_moves);
+        assert_eq!(a.tracks[&1].moves.len(), 1);
     }
 
     #[test]
