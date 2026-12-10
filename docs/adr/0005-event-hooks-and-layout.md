@@ -25,13 +25,17 @@ hook, and only while that thread pumps messages. Events are noisy: a drag fires
   are queued for clients, and logged as a summary (count, median, max) every 10 s.
 - **Layout is a pure function** in `hostcore::layout`: given the canvas and windows, keep every
   top-level window that fits and doesn't overlap one already placed; move the others to the
-  first free spot (bottom-left fill). Owned windows move by their root owner's offset.
+  first free spot, top-left first. Owned windows move by their root owner's offset.
 - **The move policy is a pure, time-injected type** (`hostcore::arranger::Arranger`): place
   windows that have been stable longest first, don't move a window whose rect changed in the
   last `settle` (user drag, animation), at most one move per window per `min_interval`, and after
   `max_moves` within `fight_window` stop moving that window for `pause` (the app moves itself
-  back). The poll thread applies the moves through `WindowSource::move_window`.
+  back). A window in continuous motion for over `max_motion` stops holding the others up and is
+  left where it is. Moves use `SWP_ASYNCWINDOWPOS` (a hung app can't stall the poll loop), and
+  maximized windows are refused. The poll thread applies the moves through `WindowSource::move_window`.
 - Layout is **off by default** (`--layout`) while the canvas is still the user's real desktop.
+  That canvas is the bounding box of all monitors, so free spots can straddle two of them or fall
+  in a gap between them.
   It becomes the default once the agent runs against the Apollo virtual display (M4).
 
 ## Consequences
@@ -46,8 +50,8 @@ hook, and only while that thread pumps messages. Events are noisy: a drag fires
 - Agent log, hook callback → messages queued: median 0.4 ms, max 0.6 ms (19 window moves).
 - From the Mac, `focus_window` → `focus_changed` round trip (a real foreground change, hook,
   snapshot, both network legs): median 10.1 ms, max 13.3 ms over 20 toggles. One-way change → Mac
-  is below that, well under the 30 ms target. Method: send `focus_window` alternating between two
-  windows, time until the matching `focus_changed`.
+  is below that, well under the 30 ms target. Repeat with `./tools/win.sh client --rtt 20`
+  (alternates `focus_window` between two windows, times each until its `focus_changed`).
 
 ## Alternatives considered
 - Rebuild state from individual events: lower cost per event, but a second source of truth

@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 ///
 /// Top-level windows (no owner, not popups) in `pinned` never move and are placed first. The rest
 /// are placed in slice order: one that lies inside the canvas without overlapping an already-placed
-/// window stays put; any other goes to the first free spot (lowest, then leftmost). A window with
-/// no free spot stays where it is.
+/// window stays put; any other goes to the first free spot (topmost, then leftmost; y grows
+/// down). A window with no free spot stays where it is.
 /// Owned windows move by the same offset as their root owner, clamped to the canvas.
 /// Unowned popups (tooltips, toasts) are left alone and are not obstacles.
 pub fn layout(canvas: Size, windows: &[Window], pinned: &HashSet<u64>) -> Vec<(u64, Rect)> {
