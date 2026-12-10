@@ -6,6 +6,7 @@
 //!
 //! Nothing in this crate touches Win32, so all of it is unit-testable on macOS/Linux.
 
+pub mod layout;
 pub mod log;
 pub mod server;
 pub mod source;
