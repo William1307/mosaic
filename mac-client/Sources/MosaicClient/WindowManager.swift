@@ -3,8 +3,7 @@ import MosaicCore
 
 /// One NSWindow per remote window. Reacts only to WindowRegistry changes.
 ///
-/// Until milestone M4, windows show a placeholder view. M4 swaps PlaceholderView for a
-/// Metal view that draws this window's slice of the video frame (CanvasMapping.textureRect).
+/// Each window shows its slice of the decoded canvas frame (CropView, CanvasMapping.textureRect).
 ///
 /// Position policy for now: the Mac window mirrors the host rect (see docs/adr/0004).
 @MainActor
@@ -13,14 +12,16 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private(set) var nsWindows: [UInt64: NSWindow] = [:]
     var mapping: CanvasMapping
     var onChange: (() -> Void)?
+    let renderer: CanvasRenderer
 
     private let send: (Message) -> Void
     /// Set while we apply host changes: AppKit key-window moves then (e.g. a new key window
     /// picked when the key one closes) aren't user requests, so they must not be sent back.
     private var applyingHost = false
 
-    init(mapping: CanvasMapping, send: @escaping (Message) -> Void) {
+    init(mapping: CanvasMapping, renderer: CanvasRenderer, send: @escaping (Message) -> Void) {
         self.mapping = mapping
+        self.renderer = renderer
         self.send = send
     }
 
@@ -31,6 +32,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             switch change {
             case .hostHello(let hello):
                 closeAll()
+                renderer.canvas = hello.canvas
                 let canvas = hello.canvas.map { "\($0.width)x\($0.height)" } ?? "?"
                 mosaicLog("host \(hello.name) (protocol \(hello.protocolVersion), canvas \(canvas))")
                 if hello.protocolVersion != protocolVersion {
@@ -53,6 +55,12 @@ final class WindowManager: NSObject, NSWindowDelegate {
         onChange?()
     }
 
+    /// A new decoded canvas frame: every window redraws its slice.
+    func show(_ frame: DecodedFrame) {
+        renderer.frame = frame
+        for window in nsWindows.values { (window.contentView as? CropView)?.render() }
+    }
+
     func id(of window: NSWindow) -> UInt64? {
         nsWindows.first { $0.value === window }?.key
     }
@@ -65,7 +73,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         let window = NSWindow(contentRect: content, styleMask: style, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = displayTitle(w)
-        window.contentView = PlaceholderView(window: w)
+        window.contentView = CropView(window: w, renderer: renderer)
         window.delegate = self
         if w.kind == .popup {
             window.level = .popUpMenu
@@ -82,7 +90,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private func update(_ w: RemoteWindow) {
         guard let window = nsWindows[w.id] else { return open(w) }
         window.title = displayTitle(w)
-        (window.contentView as? PlaceholderView)?.remote = w
+        (window.contentView as? CropView)?.remote = w
         window.setFrame(window.frameRect(forContentRect: contentRect(for: w)), display: true)
     }
 

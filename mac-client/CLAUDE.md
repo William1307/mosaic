@@ -8,14 +8,20 @@ swift run MosaicClient --host 127.0.0.1 --dump-state /tmp/mosaic-state.json --ex
 
 Typical loop without Windows: start `cargo run -p mosaic-fake-host -- --speed 2` in `host/`,
 then run the client with `--dump-state`, then `../tools/snap.sh <name>` to capture
-screenshot + state, and compare `canvasRect` with `macFrame` in the JSON.
+screenshot + state, and compare `canvasRect` with `macFrame` in the JSON. snap.sh also captures each
+window and checks it shows its own canvas colours (`CROP` lines = wrong crop).
 
 ## Targets
 
 - `MosaicCore` — Foundation only (no AppKit, no Network). Messages, `LineFramer`/`WireCodec`,
   `WindowRegistry` (state + changes), `CanvasMapping` (all coordinate math). **Put logic here and test it.**
 - `MosaicClient` — the app. `HostConnection` (Network.framework), `WindowManager` (one NSWindow per
-  remote window, reacts only to `WindowRegistry.Change`), `PlaceholderView` (until M4), `StateDump`.
+  remote window, reacts only to `WindowRegistry.Change`), `CropView` + `CanvasRenderer` (each window
+  draws its rectangle of the shared canvas texture), `VideoDecoder` (VideoToolbox → Metal texture),
+  `SyntheticVideo` (paints the fake host's windows and encodes them, so the video path runs without
+  Apollo), `StateDump`.
+- `CMoonlight` — moonlight-common-c compiled from `vendor/` via the `Sources/CMoonlight/moonlight-common-c`
+  symlink (ADR-0006). Needs `brew install openssl@3` and the nested submodules (`tools/bootstrap.sh`).
 
 ## Conventions
 

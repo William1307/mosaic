@@ -100,7 +100,25 @@ final class CanvasMappingTests: XCTestCase {
     }
 
     func testTextureRect() {
-        let rect = retina.textureRect(of: win(1, x: 960, y: 540, w: 960, h: 540), canvas: Size(width: 1920, height: 1080))
+        let rect = CanvasMapping.textureRect(of: win(1, x: 960, y: 540, w: 960, h: 540), canvas: Size(width: 1920, height: 1080))
         XCTAssertEqual(rect, UnitRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
     }
 }
+
+final class AnnexBTests: XCTestCase {
+    func testSplitsOnThreeAndFourByteStartCodes() {
+        let stream = Data([0, 0, 0, 1, 0x67, 0xAA, 0, 0, 1, 0x68, 0xBB, 0x00, 0, 0, 0, 1, 0x65, 1, 2, 3])
+        XCTAssertEqual(AnnexB.nalUnits(stream), [Data([0x67, 0xAA]), Data([0x68, 0xBB]), Data([0x65, 1, 2, 3])],
+                       "trailing zeros before a start code are not part of the NAL unit")
+        XCTAssertEqual(AnnexB.nalUnits(Data([1, 2, 3])), [], "no start code, no NAL units")
+    }
+
+    func testLengthPrefixedRoundTrip() {
+        let stream = Data([0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x26, 0x01, 0xAF, 0x00, 0x00, 0x03, 0x01])
+        let avcc = AnnexB.lengthPrefixed(stream)
+        XCTAssertEqual(avcc, Data([0, 0, 0, 2, 0x40, 1, 0, 0, 0, 7, 0x26, 0x01, 0xAF, 0x00, 0x00, 0x03, 0x01]))
+        XCTAssertEqual(AnnexB.fromLengthPrefixed(avcc), Data([0, 0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x26, 0x01, 0xAF, 0x00, 0x00, 0x03, 0x01]))
+        XCTAssertNil(AnnexB.fromLengthPrefixed(Data([0, 0, 0, 9, 1])), "length past the end")
+    }
+}
+

@@ -62,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var connection: HostConnection?
     private var windows: WindowManager?
     private var dump: StateDump?
+    private var decoder: VideoDecoder?
+    private var synthetic: SyntheticVideo?
 
     init(options: Options) {
         self.options = options
@@ -70,17 +72,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.makeMenu()
         let scale = options.scale ?? Double(NSScreen.main?.backingScaleFactor ?? 2)
+        guard let renderer = CanvasRenderer(), let decoder = VideoDecoder(device: renderer.device) else {
+            mosaicLog("no Metal device or video decoder")
+            exit(1)
+        }
         let connection = HostConnection(host: options.host, port: options.port)
-        let manager = WindowManager(mapping: CanvasMapping(pixelsPerPoint: scale)) { [weak connection] message in
+        let manager = WindowManager(mapping: CanvasMapping(pixelsPerPoint: scale), renderer: renderer) { [weak connection] message in
             connection?.send(message)
         }
-        if let path = options.dumpStatePath {
-            let dump = StateDump(path: path)
-            manager.onChange = { [weak manager] in
-                if let manager { dump.write(manager) }
-            }
-            self.dump = dump
+        decoder.onFrame = { [weak manager] frame in
+            DispatchQueue.main.async { manager?.show(frame) }
         }
+        let dump = options.dumpStatePath.map(StateDump.init(path:))
+        manager.onChange = { [weak self, weak manager] in
+            guard let self, let manager else { return }
+            dump?.write(manager)
+            self.updateSyntheticVideo(manager)
+        }
+        self.dump = dump
+        self.decoder = decoder
         connection.onMessage = { [weak manager] message in manager?.handle(message) }
         connection.onStatus = { status in mosaicLog(status) }
         self.connection = connection
@@ -95,6 +105,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    /// Until the Apollo stream exists, video comes from SyntheticVideo, repainted on every change.
+    private func updateSyntheticVideo(_ manager: WindowManager) {
+        guard let canvas = manager.registry.host?.canvas, let decoder else { return }
+        if synthetic == nil {
+            synthetic = SyntheticVideo(canvas: canvas) { frame in _ = decoder.decode(frame) }
+        }
+        synthetic?.render(manager.registry.orderedWindows)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

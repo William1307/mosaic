@@ -15,7 +15,7 @@ Moonlight-style through [Apollo](https://github.com/ClassicOldSong/Apollo).
 
 # Terminal 1: a scripted "Windows" host
 cd host && cargo run -p mosaic-fake-host -- --speed 2
-# Terminal 2: the Mac client (placeholder windows follow the script)
+# Terminal 2: the Mac client (windows follow the script, showing synthetic video)
 cd mac-client && swift run MosaicClient --dump-state /tmp/mosaic-state.json
 ```
 

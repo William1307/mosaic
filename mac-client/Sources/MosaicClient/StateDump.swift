@@ -15,6 +15,8 @@ final class StateDump {
         let macFrame: [Double]?
         let macVisible: Bool
         let macKey: Bool
+        /// For `screencapture -l` in tools/snap.sh.
+        let macWindowNumber: Int?
     }
 
     struct State: Encodable {
@@ -52,7 +54,8 @@ final class StateDump {
                     return [Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)]
                 },
                 macVisible: ns?.isVisible ?? false,
-                macKey: ns?.isKeyWindow ?? false
+                macKey: ns?.isKeyWindow ?? false,
+                macWindowNumber: ns?.windowNumber
             )
         }
         let state = State(

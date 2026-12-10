@@ -64,7 +64,7 @@ public struct CanvasMapping: Equatable, Sendable {
     }
 
     /// The part of the full-canvas video frame that shows `window`, for the Metal crop.
-    public func textureRect(of window: RemoteWindow, canvas: Size) -> UnitRect {
+    public static func textureRect(of window: RemoteWindow, canvas: Size) -> UnitRect {
         let cw = Double(max(canvas.width, 1))
         let ch = Double(max(canvas.height, 1))
         return UnitRect(
