@@ -1,0 +1,248 @@
+{
+  "canvas": {
+    "height": 1440,
+    "width": 4480
+  },
+  "description": "Real Windows 11 session (French UI), recorded by mosaic-fake-client --record. Notepad context menu (WinUI popup, owned by Notepad); Save As dialog opens small then grows; Settings first reports ApplicationFrameHost.exe, then SystemSettings.exe once the app attaches; Explorer is minimized (drops out of the list) and restored by focus_window.",
+  "loop": false,
+  "name": "recorded-notepad",
+  "steps": [
+    {
+      "at_ms": 5,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 163841972,
+          "kind": "normal",
+          "owner": null,
+          "pid": 9108,
+          "process": "explorer.exe",
+          "rect": {
+            "height": 634,
+            "width": 1125,
+            "x": 728,
+            "y": 387
+          },
+          "title": "Home - File Explorer"
+        }
+      }
+    },
+    {
+      "at_ms": 5,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 142411952,
+          "kind": "normal",
+          "owner": null,
+          "pid": 24284,
+          "process": "Notepad.exe",
+          "rect": {
+            "height": 1018,
+            "width": 1910,
+            "x": 135,
+            "y": 130
+          },
+          "title": "Sans titre – Bloc-notes"
+        }
+      }
+    },
+    {
+      "at_ms": 5,
+      "message": {
+        "id": 163841972,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 6135,
+      "message": {
+        "id": 142411952,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 9859,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 308151658,
+          "kind": "popup",
+          "owner": 142411952,
+          "pid": 24284,
+          "process": "Notepad.exe",
+          "rect": {
+            "height": 457,
+            "width": 362,
+            "x": 143,
+            "y": 237
+          },
+          "title": "Hôte contextuel"
+        }
+      }
+    },
+    {
+      "at_ms": 13977,
+      "message": {
+        "id": 308151658,
+        "type": "window_closed"
+      }
+    },
+    {
+      "at_ms": 18461,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 1573348,
+          "kind": "dialog",
+          "owner": 142411952,
+          "pid": 24284,
+          "process": "Notepad.exe",
+          "rect": {
+            "height": 503,
+            "width": 650,
+            "x": 143,
+            "y": 130
+          },
+          "title": "Enregistrer sous"
+        }
+      }
+    },
+    {
+      "at_ms": 18461,
+      "message": {
+        "id": 1573348,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 18501,
+      "message": {
+        "type": "window_updated",
+        "window": {
+          "id": 1573348,
+          "kind": "dialog",
+          "owner": 142411952,
+          "pid": 24284,
+          "process": "Notepad.exe",
+          "rect": {
+            "height": 713,
+            "width": 1186,
+            "x": 143,
+            "y": 130
+          },
+          "title": "Enregistrer sous"
+        }
+      }
+    },
+    {
+      "at_ms": 22422,
+      "message": {
+        "id": 1573348,
+        "type": "window_closed"
+      }
+    },
+    {
+      "at_ms": 22423,
+      "message": {
+        "id": 142411952,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 26243,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 19663628,
+          "kind": "normal",
+          "owner": null,
+          "pid": 11620,
+          "process": "ApplicationFrameHost.exe",
+          "rect": {
+            "height": 934,
+            "width": 1202,
+            "x": 1119,
+            "y": 275
+          },
+          "title": "Settings"
+        }
+      }
+    },
+    {
+      "at_ms": 26755,
+      "message": {
+        "type": "window_updated",
+        "window": {
+          "id": 19663628,
+          "kind": "normal",
+          "owner": null,
+          "pid": 23380,
+          "process": "SystemSettings.exe",
+          "rect": {
+            "height": 934,
+            "width": 1202,
+            "x": 1119,
+            "y": 275
+          },
+          "title": "Settings"
+        }
+      }
+    },
+    {
+      "at_ms": 31070,
+      "message": {
+        "id": 163841972,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 33284,
+      "message": {
+        "id": 19663628,
+        "type": "window_closed"
+      }
+    },
+    {
+      "at_ms": 36995,
+      "message": {
+        "id": 163841972,
+        "type": "window_closed"
+      }
+    },
+    {
+      "at_ms": 36995,
+      "message": {
+        "id": null,
+        "type": "focus_changed"
+      }
+    },
+    {
+      "at_ms": 40825,
+      "message": {
+        "type": "window_opened",
+        "window": {
+          "id": 163841972,
+          "kind": "normal",
+          "owner": null,
+          "pid": 9108,
+          "process": "explorer.exe",
+          "rect": {
+            "height": 634,
+            "width": 1125,
+            "x": 728,
+            "y": 387
+          },
+          "title": "Home - File Explorer"
+        }
+      }
+    },
+    {
+      "at_ms": 40825,
+      "message": {
+        "id": 163841972,
+        "type": "focus_changed"
+      }
+    }
+  ]
+}
