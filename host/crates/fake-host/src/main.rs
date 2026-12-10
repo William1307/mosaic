@@ -2,12 +2,16 @@
 //! so the Mac client can be developed and tested with no Windows machine.
 //!
 //!   cargo run -p mosaic-fake-host -- [--scenario PATH] [--listen ADDR] [--speed X] [--once]
+//!                                    [--identity DIR | --plain]
+//!
+//! TLS like the agent (ADR-0008), with `host.crt`/`host.key` and the paired clients of
+//! `sunshine_state.json` in DIR (default `protocol/test-identity`). `--plain`: plain TCP, loopback only.
 //!
 //! Scenarios live in `protocol/scenarios/`. Each step is a host→client message applied
 //! to an in-memory window state at `at_ms`; the server then derives events from that state,
 //! exactly as it does for real windows.
 
-use mosaic_hostcore::{hlog, log, spawn, MemorySource, ServerConfig};
+use mosaic_hostcore::{hlog, log, spawn, tls, MemorySource, ServerConfig};
 use mosaic_proto::{Message, Size, DEFAULT_PORT};
 use serde::Deserialize;
 use std::net::TcpListener;
@@ -39,6 +43,8 @@ struct Args {
     listen: String,
     speed: f64,
     once: bool,
+    identity: PathBuf,
+    plain: bool,
 }
 
 fn default_scenario() -> PathBuf {
@@ -51,6 +57,8 @@ fn parse_args() -> Result<Args, String> {
         listen: format!("127.0.0.1:{DEFAULT_PORT}"),
         speed: 1.0,
         once: false,
+        identity: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/test-identity"),
+        plain: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -60,12 +68,19 @@ fn parse_args() -> Result<Args, String> {
             "--listen" => a.listen = val()?,
             "--speed" => a.speed = val()?.parse().map_err(|e| format!("--speed: {e}"))?,
             "--once" => a.once = true,
+            "--identity" => a.identity = PathBuf::from(val()?),
+            "--plain" => a.plain = true,
             "-h" | "--help" => {
-                println!("usage: mosaic-fake-host [--scenario PATH] [--listen ADDR] [--speed X] [--once]");
+                println!("usage: mosaic-fake-host [--scenario PATH] [--listen ADDR] [--speed X] [--once] [--identity DIR | --plain]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
         }
+    }
+    if a.plain && !tls::is_loopback(&a.listen) {
+        return Err(
+            "--plain only on loopback (--listen 127.0.0.1:PORT): it has no authentication".into(),
+        );
     }
     if a.speed <= 0.0 {
         return Err("--speed must be > 0".into());
@@ -129,12 +144,30 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let tls = if args.plain {
+        None
+    } else {
+        let d = &args.identity;
+        let files = (
+            d.join("host.crt"),
+            d.join("host.key"),
+            d.join("sunshine_state.json"),
+        );
+        match tls::server_config_from_files(&files.0, &files.1, &files.2, None) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                eprintln!("error: {e} (or pass --plain)");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
     let cfg = ServerConfig {
         name: format!("fake-host ({})", scenario.name),
         canvas: scenario.canvas,
         poll_interval: Duration::from_millis(20),
         changes: None,
         layout: None,
+        tls,
     };
     if let Err(e) = spawn(listener, cfg, source.clone()) {
         eprintln!("error: {e}");

@@ -10,17 +10,23 @@
 //!   --close ID  after the snapshot, ask the host to close window ID
 //!   --for SECS  exit after SECS seconds (default: run until the host disconnects)
 //!   --record PATH  on exit, write what the host sent as a scenario for mosaic-fake-host
+//!   --identity DIR  TLS identity (ADR-0008): `client.crt`/`client.key`, and `hosts.json` with
+//!               the host's pinned certificate, as the Mac client keeps them (default: the Mac's,
+//!               ~/Library/Application Support/Mosaic; `protocol/test-identity` for the fake host)
+//!   --plain     plain TCP, for `mosaic-fake-host --plain`
 //!   --rtt N     toggle focus between two windows N times; print focus_window → focus_changed
 //!               round-trip median/max (an upper bound on change → client latency), then exit
 //!
 //! Exit code: 0 ok, 1 connection/protocol failure, 2 bad arguments, 3 host sent an error.
 
+use mosaic_hostcore::tls;
 use mosaic_proto::{
     encode_line, read_message, write_message, Decoded, Hello, Message, Role, DEFAULT_PORT,
     PROTOCOL_VERSION,
 };
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -33,6 +39,8 @@ struct Args {
     run_for: Option<Duration>,
     record: Option<String>,
     rtt: Option<usize>,
+    identity: PathBuf,
+    plain: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -45,6 +53,9 @@ fn parse_args() -> Result<Args, String> {
         run_for: None,
         record: None,
         rtt: None,
+        identity: PathBuf::from(std::env::var("HOME").unwrap_or_default())
+            .join("Library/Application Support/Mosaic"),
+        plain: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -63,19 +74,54 @@ fn parse_args() -> Result<Args, String> {
             "--focus" => a.focus = Some(val()?.parse().map_err(|e| format!("--focus: {e}"))?),
             "--close" => a.close = Some(val()?.parse().map_err(|e| format!("--close: {e}"))?),
             "--record" => a.record = Some(val()?),
+            "--identity" => a.identity = PathBuf::from(val()?),
+            "--plain" => a.plain = true,
             "--rtt" => a.rtt = Some(val()?.parse().map_err(|e| format!("--rtt: {e}"))?),
             "--for" => {
                 let secs: f64 = val()?.parse().map_err(|e| format!("--for: {e}"))?;
                 a.run_for = Some(Duration::from_secs_f64(secs));
             }
             "-h" | "--help" => {
-                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS] [--record PATH] [--rtt N]");
+                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS] [--record PATH] [--rtt N] [--identity DIR | --plain]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    if a.plain && !tls::is_loopback(&a.host) {
+        return Err("--plain only for a host on this machine: it has no authentication".into());
+    }
     Ok(a)
+}
+
+/// TLS settings for `host` (ADDR:PORT) from `dir`: our certificate and key, and the host's
+/// certificate pinned in `hosts.json` under its name or address, or the only host there (still a
+/// pin: a different machine at that address fails the handshake).
+fn tls_config(
+    dir: &std::path::Path,
+    host: &str,
+) -> Result<std::sync::Arc<rustls::ClientConfig>, String> {
+    let read = |name: &str| {
+        let p = dir.join(name);
+        std::fs::read(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))
+    };
+    let name = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    let hosts: serde_json::Value =
+        serde_json::from_slice(&read("hosts.json")?).map_err(|e| format!("hosts.json: {e}"))?;
+    let pin = hosts
+        .as_object()
+        .and_then(|all| {
+            let named = all
+                .iter()
+                .find(|(key, h)| key.as_str() == name || h["address"].as_str() == Some(name));
+            named.or(all.iter().next().filter(|_| all.len() == 1))
+        })
+        .and_then(|(_, h)| h["serverCertPem"].as_str())
+        .ok_or(format!(
+            "{} has no host {name}: pair with it first",
+            dir.join("hosts.json").display()
+        ))?;
+    tls::client_config(&read("client.crt")?, &read("client.key")?, pin.as_bytes())
 }
 
 fn summary(msg: &Message) -> String {
@@ -116,7 +162,7 @@ fn summary(msg: &Message) -> String {
 /// Alternate `focus_window` between two windows (starting with one that isn't focused, since
 /// focusing the focused window changes nothing) and time each until its `focus_changed`.
 fn measure_rtt(
-    stream: &mut TcpStream,
+    stream: &mut impl Write,
     reader: &mut impl BufRead,
     ids: &[u64],
     focus: Option<u64>,
@@ -176,7 +222,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut stream = match TcpStream::connect(&args.host) {
+    let stream = match TcpStream::connect(&args.host) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("error: cannot connect to {}: {e}", args.host);
@@ -184,21 +230,44 @@ fn main() -> ExitCode {
         }
     };
     let started = Instant::now();
-    // Poll the deadline at least every 250 ms.
+    // Poll the deadline at least every 250 ms (a socket option: the TLS halves' clones get it too).
     stream
         .set_read_timeout(Some(Duration::from_millis(250)))
         .ok();
+    let halves = if args.plain {
+        stream
+            .try_clone()
+            .map(|r| {
+                (
+                    Box::new(r) as Box<dyn Read>,
+                    Box::new(stream) as Box<dyn Write>,
+                )
+            })
+            .map_err(|e| e.to_string())
+    } else {
+        tls_config(&args.identity, &args.host).and_then(|config| {
+            let (r, w) = tls::connect(stream, config).map_err(|e| format!("TLS: {e}"))?;
+            Ok((Box::new(r) as Box<dyn Read>, Box::new(w) as Box<dyn Write>))
+        })
+    };
+    let (reader, mut writer) = match halves {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let hello = Message::Hello(Hello {
         protocol: PROTOCOL_VERSION,
         role: Role::Client,
         name: "fake-client".into(),
         canvas: None,
     });
-    if let Err(e) = write_message(&mut stream, &hello) {
+    if let Err(e) = write_message(&mut writer, &hello) {
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
     }
-    let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+    let mut reader = BufReader::new(reader);
     let mut saw_error = false;
     let mut canvas = None;
     let mut steps = Vec::new();
@@ -257,7 +326,7 @@ fn main() -> ExitCode {
 
         if msg == Message::SnapshotComplete {
             if let Some(n) = args.rtt {
-                return match measure_rtt(&mut stream, &mut reader, &ids, focus, n) {
+                return match measure_rtt(&mut writer, &mut reader, &ids, focus, n) {
                     Ok(line) => {
                         println!("{line}");
                         ExitCode::SUCCESS
@@ -275,7 +344,7 @@ fn main() -> ExitCode {
             .into_iter()
             .flatten()
             {
-                if let Err(e) = write_message(&mut stream, &cmd) {
+                if let Err(e) = write_message(&mut writer, &cmd) {
                     eprintln!("error sending {}: {e}", cmd.type_name());
                     return ExitCode::FAILURE;
                 }
@@ -350,6 +419,7 @@ mod tests {
             poll_interval: Duration::from_millis(5),
             changes: None,
             layout: None,
+            tls: None,
         };
         let addr = spawn(TcpListener::bind("127.0.0.1:0").unwrap(), cfg, src)
             .unwrap()

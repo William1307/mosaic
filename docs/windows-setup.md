@@ -51,13 +51,14 @@ cp tools/win.env.example tools/win.env   # then edit
 ## 4. Scheduled task so the agent runs in your desktop session
 
 SSH sessions can't see your windows. The task runs the agent inside the logged-in session.
-Normal (non-elevated) PowerShell, as the user who will be logged in:
+Elevated PowerShell, as the user who will be logged in. The task runs the agent with your admin token
+(`RunLevel Highest`), because it reads Vibepollo's TLS key, which only administrators can read (ADR-0008):
 
 ```powershell
 $exe = "$env:USERPROFILE\mosaic\host\target\debug\mosaic-agent.exe"
 $log = "$env:USERPROFILE\mosaic-agent.log"
 $action = New-ScheduledTaskAction -Execute $exe -Argument "--listen 0.0.0.0:48100 --log `"$log`""
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName MosaicAgent -Action $action -Principal $principal -Settings $settings
 ```
@@ -70,11 +71,12 @@ means it only runs while you're logged in on the desktop, which is exactly what 
 Add this app to `C:\Program Files\Apollo\config\apps.json` (elevated; give it a new `uuid`), then
 `Restart-Service ApolloService`, since Vibepollo reads the file only at start. Then
 `swift run MosaicClient --host WINPC --stream WINPC --app Mosaic` starts the agent with the session
-and stops it at the end. Stop the scheduled-task agent first, or `do` will stop it for you.
+and stops it at the end. `"elevated": true` starts the agent with your admin token (no UAC prompt)
+so it can read Vibepollo's TLS key. Stop the scheduled-task agent first, or `do` will stop it for you.
 
 ```json
 {
-  "name": "Mosaic", "uuid": "<New-Guid>", "image-path": "desktop.png",
+  "name": "Mosaic", "uuid": "<New-Guid>", "image-path": "desktop.png", "elevated": true,
   "prep-cmd": [{ "do": "C:\\Users\\YOU\\mosaic\\host\\target\\debug\\mosaic-agent.exe --stop",
                  "undo": "C:\\Users\\YOU\\mosaic\\host\\target\\debug\\mosaic-agent.exe --stop",
                  "elevated": false }],
@@ -88,8 +90,8 @@ and stops it at the end. Stop the scheduled-task agent first, or `do` will stop 
 New-NetFirewallRule -DisplayName "Mosaic agent" -Direction Inbound -Protocol TCP -LocalPort 48100 -Action Allow -Profile Private
 ```
 
-Keep the network profile Private. Don't open 48100 to the internet: protocol v1 has no
-authentication (pairing/auth is future work). For remote use, go through Tailscale.
+Keep the network profile Private. Don't open 48100 to the internet. The side channel is TLS and
+only Vibepollo's paired clients get in (ADR-0008), but it doesn't need to be reachable from outside. For remote use, go through Tailscale.
 
 ## 6. Apollo (needed from M4)
 

@@ -106,7 +106,7 @@ impl Win32Source {
 
     fn describe(&self, hwnd: HWND) -> Option<Window> {
         unsafe {
-            // shortcut: minimized windows are dropped (protocol v1 has no minimized state; they
+            // shortcut: minimized windows are dropped (the protocol has no minimized state; they
             // sit at -32000,-32000). Upgrade with a protocol change when the Mac mirrors minimize (M7).
             if !IsWindowVisible(hwnd).as_bool() || is_cloaked(hwnd) || IsIconic(hwnd).as_bool() {
                 return None;

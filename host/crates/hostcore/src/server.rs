@@ -1,4 +1,5 @@
-//! TCP server: one poll thread, one accept thread, two threads per client.
+//! TCP server: one poll thread, one accept thread, two threads per client. With
+//! `ServerConfig::tls`, each client first completes a TLS handshake on its own thread (ADR-0008).
 //!
 //! Threads instead of async on purpose: a handful of clients, low message rate, and code
 //! that any agent (or human) can follow without knowing an async runtime.
@@ -11,7 +12,7 @@ use crate::tracker::Tracker;
 use mosaic_proto::{
     read_message, write_message, Decoded, Hello, Message, Role, Size, PROTOCOL_VERSION,
 };
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -32,6 +33,9 @@ pub struct ServerConfig {
     pub changes: Option<Receiver<Instant>>,
     /// Move windows on the canvas so they don't overlap, under this policy. `None`: never move.
     pub layout: Option<ArrangePolicy>,
+    /// TLS with the pairing certificates (`tls::server_config`). `None`: plain TCP, for the fake
+    /// host's `--plain` and tests only.
+    pub tls: Option<Arc<rustls::ServerConfig>>,
 }
 
 pub struct ServerHandle {
@@ -110,7 +114,7 @@ pub fn spawn(
                 };
                 let mut h = hub.lock().unwrap();
                 if canvas != h.canvas {
-                    // shortcut: protocol v1 can't tell connected clients the new size, so they keep
+                    // shortcut: the protocol can't tell connected clients the new size, so they keep
                     // their hello canvas; the Mac crops with the size it launched Apollo at instead.
                     // Add a canvas message when a client needs the live size (e.g. several displays).
                     hlog!(
@@ -140,13 +144,24 @@ pub fn spawn(
         .name("accept".into())
         .spawn(move || {
             for stream in listener.incoming() {
-                match stream {
-                    Ok(s) => {
-                        if let Err(e) = handle_client(s, &config, &hub, &source) {
-                            hlog!("client setup failed: {e}");
-                        }
+                let s = match stream {
+                    Ok(s) => s,
+                    Err(e) => {
+                        hlog!("accept failed: {e}");
+                        continue;
                     }
-                    Err(e) => hlog!("accept failed: {e}"),
+                };
+                // Its own thread, so a slow handshake doesn't hold up other clients. It goes on
+                // to read the client's messages.
+                let (name, tls) = (config.name.clone(), config.tls.clone());
+                let (hub, source) = (hub.clone(), source.clone());
+                let spawned = thread::Builder::new().name("client".into()).spawn(move || {
+                    if let Err(e) = handle_client(s, &name, tls, &hub, &source) {
+                        hlog!("client setup failed: {e}");
+                    }
+                });
+                if let Err(e) = spawned {
+                    hlog!("cannot start a client thread: {e}");
                 }
             }
         })?;
@@ -157,12 +172,24 @@ pub fn spawn(
 
 fn handle_client(
     stream: TcpStream,
-    config: &ServerConfig,
+    name: &str,
+    tls: Option<Arc<rustls::ServerConfig>>,
     hub: &Arc<Mutex<Hub>>,
     source: &SharedSource,
 ) -> io::Result<()> {
     let peer = stream.peer_addr()?;
     stream.set_nodelay(true)?;
+    let closer = stream.try_clone()?;
+    let (reader, mut writer): (Box<dyn Read + Send>, Box<dyn Write + Send>) = match tls {
+        Some(config) => match crate::tls::accept(stream, config) {
+            Ok((r, w)) => (Box::new(r), Box::new(w)),
+            Err(e) => {
+                hlog!("{peer}: TLS handshake failed: {e}");
+                return Ok(());
+            }
+        },
+        None => (Box::new(stream.try_clone()?), Box::new(stream)),
+    };
     hlog!("client connected: {peer}");
 
     let (tx, rx) = mpsc::channel::<Message>();
@@ -172,7 +199,7 @@ fn handle_client(
         tx.send(Message::Hello(Hello {
             protocol: PROTOCOL_VERSION,
             role: Role::Host,
-            name: config.name.clone(),
+            name: name.to_owned(),
             canvas: Some(h.canvas),
         }))
         .ok();
@@ -182,7 +209,6 @@ fn handle_client(
         h.clients.push(tx.clone());
     }
 
-    let mut writer = stream.try_clone()?;
     thread::Builder::new()
         .name(format!("write {peer}"))
         .spawn(move || {
@@ -193,37 +219,32 @@ fn handle_client(
             }
         })?;
 
-    let source = source.clone();
-    thread::Builder::new()
-        .name(format!("read {peer}"))
-        .spawn(move || {
-            let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
-            loop {
-                match read_message(&mut reader) {
-                    Ok(Some(Decoded::Message(msg))) => {
-                        if let Some(reply) = handle_command(msg, &source, peer) {
-                            let fatal = reply_is_fatal(&reply);
-                            tx.send(reply).ok();
-                            if fatal {
-                                break;
-                            }
-                        }
-                    }
-                    Ok(Some(Decoded::Unknown(ty))) => {
-                        hlog!("{peer}: ignoring unknown message type {ty:?}")
-                    }
-                    Ok(None) => break,
-                    Err(e) => {
-                        hlog!("{peer}: read error: {e}");
+    let mut reader = BufReader::new(reader);
+    loop {
+        match read_message(&mut reader) {
+            Ok(Some(Decoded::Message(msg))) => {
+                if let Some(reply) = handle_command(msg, source, peer) {
+                    let fatal = reply_is_fatal(&reply);
+                    tx.send(reply).ok();
+                    if fatal {
                         break;
                     }
                 }
             }
-            hlog!("client disconnected: {peer}");
-            // Give the writer a moment to flush a final error, then close both halves.
-            thread::sleep(Duration::from_millis(50));
-            let _ = stream.shutdown(Shutdown::Both);
-        })?;
+            Ok(Some(Decoded::Unknown(ty))) => {
+                hlog!("{peer}: ignoring unknown message type {ty:?}")
+            }
+            Ok(None) => break,
+            Err(e) => {
+                hlog!("{peer}: read error: {e}");
+                break;
+            }
+        }
+    }
+    hlog!("client disconnected: {peer}");
+    // Give the writer a moment to flush a final error, then close both halves.
+    thread::sleep(Duration::from_millis(50));
+    let _ = closer.shutdown(Shutdown::Both);
     Ok(())
 }
 
@@ -367,6 +388,7 @@ mod tests {
             poll_interval: Duration::from_millis(10),
             changes: None,
             layout: None,
+            tls: None,
         }
     }
 
@@ -545,6 +567,53 @@ mod tests {
         let line = l.record(ms(2), t0 + LATENCY_REPORT_EVERY).unwrap();
         assert_eq!(line, "latency change->sent: n=3 median=4.0ms max=9.0ms");
         assert_eq!(l.record(ms(1), t0 + LATENCY_REPORT_EVERY + ms(1)), None);
+    }
+
+    fn tls_config() -> ServerConfig {
+        use crate::tls::{paired_clients, server_config, test_identity::*};
+        let allowed = Box::new(|| paired_clients(STATE, Some(CLIENT_UUID)));
+        let tls = server_config(HOST_CRT.as_bytes(), HOST_KEY.as_bytes(), allowed).unwrap();
+        ServerConfig {
+            tls: Some(tls),
+            ..config()
+        }
+    }
+
+    #[test]
+    fn tls_client_gets_hello_and_snapshot() {
+        use crate::tls::{client_config, connect, test_identity::*};
+        let src = Arc::new(Mutex::new(MemorySource::new()));
+        src.lock()
+            .unwrap()
+            .apply(&Message::WindowOpened { window: win(1) });
+        let addr = start_with(src, tls_config());
+        let tcp = TcpStream::connect(addr).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let config = client_config(
+            CLIENT_CRT.as_bytes(),
+            CLIENT_KEY.as_bytes(),
+            HOST_CRT.as_bytes(),
+        )
+        .unwrap();
+        let (reader, mut writer) = connect(tcp, config).unwrap();
+        let hello = Hello {
+            protocol: PROTOCOL_VERSION,
+            role: Role::Client,
+            name: "test".into(),
+            canvas: None,
+        };
+        write_message(&mut writer, &Message::Hello(hello)).unwrap();
+        let mut r = BufReader::new(reader);
+        assert!(matches!(next(&mut r), Message::Hello(h) if h.role == Role::Host));
+        assert!(matches!(next(&mut r), Message::WindowOpened { window } if window.id == 1));
+    }
+
+    #[test]
+    fn plain_client_gets_nothing_from_a_tls_server() {
+        let addr = start_with(Arc::new(Mutex::new(MemorySource::new())), tls_config());
+        let (_s, mut r) = connect(addr, PROTOCOL_VERSION);
+        // The server sees a broken handshake and closes without sending a protocol line.
+        assert!(!matches!(read_message(&mut r), Ok(Some(_))));
     }
 
     #[test]

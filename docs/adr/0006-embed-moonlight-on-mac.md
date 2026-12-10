@@ -53,7 +53,7 @@ every NSWindow draw its own rectangle of the frame. Findings (vendor-explorer, p
   so one canvas pixel is one Mac pixel. Vibepollo turns the physical monitors off for the session
   and moves every window onto the virtual display, so the agent's canvas (the virtual screen,
   re-read on every snapshot) becomes that display. The renderer uses the launch size, not the
-  hello canvas, which was measured before the display existed. Protocol v1 has no canvas update.
+  hello canvas, which was measured before the display existed. The protocol has no canvas update.
 - **Pure logic goes in MosaicCore** with tests: Annex B → length-prefixed NAL conversion and
   parameter-set extraction, `/serverinfo` and `/launch` response parsing, launch URL building.
 - **Testing without Windows**: a synthetic video source on the Mac encodes frames with

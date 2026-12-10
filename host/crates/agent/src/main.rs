@@ -1,11 +1,16 @@
 //! Mosaic host agent (Windows only).
 //!
 //!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]
+//!                [--vibepollo-config DIR]
 //!   mosaic-agent --stop
 //!
 //!   --poll-ms N  safety-net poll interval; WinEvent hooks deliver changes sooner (default 1000)
 //!   --layout     move windows on the canvas so none overlap (off while the canvas is the real
 //!                desktop; see ADR-0005)
+//!   --vibepollo-config DIR  Vibepollo's config folder (default C:\Program Files\Apollo\config).
+//!                The side channel is TLS with Vibepollo's certificate, open only to its paired
+//!                clients; with APOLLO_CLIENT_UUID set (started by Vibepollo), only to that client
+//!                (ADR-0008). Reading the key needs the user's admin token ("elevated": true).
 //!   --stop       stop the running agent(s) and exit 0, also when none runs (Vibepollo's
 //!                prep-cmd, ADR-0007: `do` and `undo` run `--stop`, `detached` starts the agent)
 //!
@@ -33,7 +38,7 @@ fn main() -> ExitCode {
 fn main() -> ExitCode {
     use mosaic_hostcore::arranger::ArrangePolicy;
     use mosaic_hostcore::source::WindowSource;
-    use mosaic_hostcore::{hlog, log, spawn, ServerConfig};
+    use mosaic_hostcore::{hlog, log, spawn, tls, ServerConfig};
     use mosaic_proto::DEFAULT_PORT;
     use std::net::TcpListener;
     use std::path::PathBuf;
@@ -44,6 +49,9 @@ fn main() -> ExitCode {
     let mut log_path: Option<PathBuf> = None;
     let mut poll_ms: u64 = 1000;
     let mut layout = false;
+    // shortcut: Vibepollo's default paths; `pkey`, `cert` and `file_state` overrides in
+    // sunshine.conf are not read. Read them if an install ever moves these files.
+    let mut vibepollo = PathBuf::from(r"C:\Program Files\Apollo\config");
     let mut name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows-host".into());
 
     let mut it = std::env::args().skip(1);
@@ -64,7 +72,7 @@ fn main() -> ExitCode {
             None
         }) else {
             eprintln!(
-                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout] | --stop"
+                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout] [--vibepollo-config DIR] | --stop"
             );
             return ExitCode::from(2);
         };
@@ -79,6 +87,7 @@ fn main() -> ExitCode {
                 }
             },
             "--name" => name = val,
+            "--vibepollo-config" => vibepollo = PathBuf::from(val),
             other => {
                 eprintln!("unknown argument {other}");
                 return ExitCode::from(2);
@@ -102,6 +111,24 @@ fn main() -> ExitCode {
         canvas.height
     );
 
+    let session = std::env::var("APOLLO_CLIENT_UUID").ok();
+    let tls = match tls::server_config_from_files(
+        &vibepollo.join(r"credentials\cacert.pem"),
+        &vibepollo.join(r"credentials\cakey.pem"),
+        &vibepollo.join("sunshine_state.json"),
+        session.clone(),
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            hlog!("cannot set up TLS: {e}. Vibepollo's key needs the user's admin token: set \"elevated\": true on the Mosaic app (ADR-0008)");
+            return ExitCode::FAILURE;
+        }
+    };
+    match &session {
+        Some(uuid) => hlog!("TLS: only Vibepollo's session client {uuid}"),
+        None => hlog!("TLS: any enabled Vibepollo client (no APOLLO_CLIENT_UUID)"),
+    }
+
     let listener = match TcpListener::bind(&listen) {
         Ok(l) => l,
         Err(e) => {
@@ -122,6 +149,7 @@ fn main() -> ExitCode {
         poll_interval: Duration::from_millis(poll_ms),
         changes: Some(rx),
         layout: layout.then(ArrangePolicy::default),
+        tls: Some(tls),
     };
     if let Err(e) = spawn(listener, cfg, Arc::new(Mutex::new(source))) {
         hlog!("server failed to start: {e}");

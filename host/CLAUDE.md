@@ -4,16 +4,17 @@
 cargo test --workspace                       # all cross-platform tests (no Windows needed)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
-cargo run -p mosaic-fake-host -- --speed 4   # replay protocol/scenarios/basic.json fast
-cargo run -p mosaic-fake-client -- --once    # snapshot of whatever host is on 127.0.0.1:48100
-cargo run -p mosaic-fake-client -- --host WINPC --json --for 5   # watch the real agent
+cargo run -p mosaic-fake-host -- --speed 4   # replay protocol/scenarios/basic.json fast (TLS, protocol/test-identity)
+cargo run -p mosaic-fake-client -- --once --identity ../protocol/test-identity   # snapshot of the fake host
+cargo run -p mosaic-fake-client -- --host WINPC --json --for 5   # watch the real agent (uses the Mac's pairing identity)
+# --plain on both fake tools: plain TCP on loopback, for debugging the wire
 ```
 
 ## Crates
 
 - `proto` — wire types + NDJSON framing. Mirrors `protocol/PROTOCOL.md` exactly. Tests decode every fixture.
 - `hostcore` — everything that isn't Win32: `Tracker` (snapshot diff → events), `server` (TCP, threads),
-  `MemorySource` (in-memory windows), `log`. **Put new logic here** so it's testable on any OS.
+  `MemorySource` (in-memory windows), `tls` (rustls with the pairing certificates, ADR-0008), `log`. **Put new logic here** so it's testable on any OS.
 - `agent` — `main.rs` + `win.rs` (`Win32Source`). Only Win32 calls live in `win.rs`.
   Window filtering rules are heuristics, documented at the top of `win.rs`.
 - `fake-host` — plays a scenario through the real server/tracker. Same code path as the agent.
