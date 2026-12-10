@@ -2,7 +2,7 @@
 # Drive the Windows host over SSH from the Mac, so agents can build and test Windows code alone.
 # One-time setup: docs/windows-setup.md. Config: tools/win.env (copy tools/win.env.example).
 #
-#   ./tools/win.sh sync     push the current HEAD (plus uncommitted changes, as a temp commit) to the box
+#   ./tools/win.sh sync     push the current HEAD (plus uncommitted and new files, as a temp commit) to the box
 #   ./tools/win.sh build    sync + cargo build -p mosaic-agent
 #   ./tools/win.sh test     sync + cargo test --workspace (on Windows)
 #   ./tools/win.sh run      build + (re)start the agent in the interactive session (scheduled task)
@@ -35,9 +35,16 @@ OK='; if ($LASTEXITCODE) { exit $LASTEXITCODE }'
 sync() {
   cd "$ROOT"
   local rev
-  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-    # Snapshot uncommitted tracked changes into a dangling commit; the working tree is untouched.
-    rev="$(git stash create "win.sh sync")"
+  if [[ -n "$(git status --porcelain)" ]]; then
+    # Snapshot the working tree (new files too, minus .gitignore) into a dangling commit through
+    # a throwaway index; the real index and working tree are untouched.
+    local idx tree
+    idx="$(mktemp)"
+    cp "$(git rev-parse --git-path index)" "$idx"
+    GIT_INDEX_FILE="$idx" git add -A
+    tree="$(GIT_INDEX_FILE="$idx" git write-tree)"
+    rm -f "$idx"
+    rev="$(git commit-tree "$tree" -p HEAD -m "win.sh sync")"
   else
     rev="$(git rev-parse HEAD)"
   fi
