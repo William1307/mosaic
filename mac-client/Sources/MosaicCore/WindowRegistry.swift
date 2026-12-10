@@ -29,6 +29,12 @@ public struct WindowRegistry {
         orderedWindows.filter { $0.owner == id }
     }
 
+    /// What to send when the Mac makes `id` key: nothing if the host already focuses it (that's
+    /// the host's own focus_changed being applied; answering would loop) or if it isn't ours.
+    public func focusRequest(macKey id: UInt64) -> Message? {
+        windows[id] != nil && focusedID != id ? .focusWindow(id) : nil
+    }
+
     /// Apply one host message. Tolerant on purpose: a duplicate open is an update,
     /// an update for an unknown window is an open, closing an unknown window is a no-op.
     public mutating func apply(_ message: Message) -> [Change] {

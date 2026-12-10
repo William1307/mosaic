@@ -44,6 +44,16 @@ final class WindowRegistryTests: XCTestCase {
         XCTAssertEqual(r.apply(.focusChanged(99)), [], "focus on unknown = none, already none")
     }
 
+    func testFocusRequestDoesNotEchoHostFocus() {
+        var r = WindowRegistry()
+        _ = r.apply(.windowOpened(win(1)))
+        _ = r.apply(.windowOpened(win(2)))
+        XCTAssertEqual(r.focusRequest(macKey: 2), .focusWindow(2), "user click on an unfocused window")
+        _ = r.apply(.focusChanged(2))
+        XCTAssertNil(r.focusRequest(macKey: 2), "Mac following the host's focus_changed sends nothing")
+        XCTAssertNil(r.focusRequest(macKey: 99), "not a remote window")
+    }
+
     func testHelloResetsState() {
         var r = WindowRegistry()
         _ = r.apply(.windowOpened(win(1)))
