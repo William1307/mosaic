@@ -38,8 +38,29 @@ was jumped 12 times between two positions that don't overlap at 3456x2234; 11 mo
   between ("0 stale frames"), so the next decoded frame after a rect change was always the one that showed it.
 - The rect always came first (side channel ~1 ms, video ~6 ms on the host plus decode). Until that
   frame arrives, the Mac window has already moved and draws its new rect from the old frame: about one
-  frame of wrong content per move. Fixed since: the Mac now holds a moved window's rect until the next
-  decoded frame (MosaicCore `RectGate`, applied anyway after 100 ms).
+  frame of wrong content per move. Since then, the Mac holds a moved window's rect until the next
+  decoded frame (MosaicCore `RectGate`, applied anyway after 100 ms). That fixes it only while nothing
+  else on screen changes (next section).
+
+### RectGate with other content moving (2026-12-11)
+
+A flat white 1174x787 WinForms window jumped every 1.5 s between two spots that don't overlap, in
+front of Firefox playing a YouTube video (about 18 fps of stream). 4 sessions at 3456x2234, 24
+measured moves. Moves onto the white YouTube page behind the second spot can't be measured: the probe
+skips them.
+
+| | min | median | max |
+|---|---|---|---|
+| video after rect | 20.3 ms | 24.7 ms | 30.4 ms |
+
+- **5 of 24 moves had 1 stale frame** (0 of 11 on the static desktop above). The rect leaves the host
+  about 1 ms after the move, while a frame captured just before it is still in flight (about 6 ms on
+  the host, then network and decode). RectGate releases on that frame, so the Mac window shows its
+  new rect from the old picture for one frame, about 55 ms at this frame rate.
+- The rects themselves are on time: on the Mac they arrived at the same 1.5 s spacing as the host's
+  moves, to within 10 ms (fake-client `--json`, timestamped).
+- To fix it, the gate needs to know which frame was captured after the move, for example a host
+  capture time on both the rect and the frame. That is a protocol change (ADR first).
 - Only jumps were sampled. The probe skips moves that overlap the old rect, so it can't measure a
   continuous drag or most resizes. Those use the same rect update path, so they should behave the same.
 
