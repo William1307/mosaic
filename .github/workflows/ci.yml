@@ -45,6 +45,9 @@ jobs:
         working-directory: mac-client
     steps:
       - uses: actions/checkout@v4
+      # Only moonlight-common-c is compiled here; Apollo's submodules are large.
+      - run: git submodule update --init --recursive --depth 1 ../vendor/moonlight-common-c
+      - run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
       - run: swift --version
       - run: swift build
       - run: swift test

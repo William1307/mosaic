@@ -25,6 +25,8 @@ add_submodule() {
 add_submodule https://github.com/ClassicOldSong/Apollo.git vendor/apollo
 add_submodule https://github.com/moonlight-stream/moonlight-common-c.git vendor/moonlight-common-c
 add_submodule https://github.com/moonlight-stream/moonlight-ios.git vendor/moonlight-ios
+# moonlight-common-c's own enet and nanors, compiled into the Mac client (ADR-0006).
+git submodule update --init --recursive vendor/moonlight-common-c
 
 say "toolchains"
 command -v cargo >/dev/null || echo "  install Rust: https://rustup.rs"
@@ -33,6 +35,11 @@ if command -v rustup >/dev/null; then
   rustup target add x86_64-pc-windows-msvc >/dev/null && echo "  windows target ok (./tools/check.sh wincheck)"
 fi
 command -v swift >/dev/null || echo "  install Xcode (or the Command Line Tools) for swift"
+if [[ "$(uname)" == "Darwin" ]]; then
+  # Crypto for moonlight-common-c (ADR-0006).
+  if command -v brew >/dev/null; then brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+  else echo "  install Homebrew, then: brew install openssl@3"; fi
+fi
 
 [[ -f tools/win.env ]] || { cp tools/win.env.example tools/win.env; echo "  created tools/win.env; edit it"; }
 chmod +x tools/*.sh
