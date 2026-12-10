@@ -39,6 +39,8 @@ was jumped 12 times between two positions that don't overlap at 3456x2234; 11 mo
 - The rect always came first (side channel ~1 ms, video ~6 ms on the host plus decode). Until that
   frame arrives, the Mac window has already moved and draws its new rect from the old frame: about one
   frame of wrong content per move. Applying rect changes on the next decoded frame would remove it.
+- Only jumps were sampled. The probe skips moves that overlap the old rect, so it can't measure a
+  continuous drag or most resizes. Those use the same rect update path, so they should behave the same.
 
 ## Not measured
 

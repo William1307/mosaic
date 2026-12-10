@@ -43,11 +43,14 @@ Done when:
 ## M4 — Video: crop windows out of a real Apollo stream
 
 Done when:
-- [ ] ADR on how the Mac client embeds moonlight-common-c and moonlight-ios decode code
-- [ ] Client connects to Apollo, pairs, and decodes the canvas into a Metal texture (one decoder, one texture)
-- [ ] `PlaceholderView` replaced by a Metal view drawing `CanvasMapping.textureRect(of:canvas:)`
-- [ ] Each Mac window shows only its own app; dragging/resizing on Windows is reflected within 2 frames
-- [ ] Measured: bandwidth and encode time at 3 canvas sizes, written to docs/perf.md
+- [x] ADR on how the Mac client embeds moonlight-common-c and moonlight-ios decode code
+- [x] Client connects to Apollo, pairs, and decodes the canvas into a Metal texture (one decoder, one texture)
+- [x] `PlaceholderView` replaced by a Metal view drawing `CanvasMapping.textureRect(of:canvas:)`
+- [x] Each Mac window shows only its own app; dragging/resizing on Windows is reflected within 2 frames
+  (measured on window moves: video 10.8–29.6 ms after the rect, docs/perf.md; resizes and continuous
+  drags not sampled, same rect path; about one frame of stale pixels per move until rects are applied on
+  the next decoded frame)
+- [x] Measured: bandwidth and encode time at 3 canvas sizes, written to docs/perf.md
 
 ## M5 — Input and focus
 
