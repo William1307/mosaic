@@ -22,15 +22,15 @@ Done when:
 - [ ] Clicking a Mac window sends `focus_window`, and the fake host's resulting `focus_changed` doesn't bounce back (no loop in the logs)
 - [ ] The red close button sends `close_window` and the window disappears only after `window_closed`
 
-## M2 — Real agent on Windows (parallel with M1)
+## M2 — Real agent on Windows (parallel with M1) ✅
 
 Done when:
-- [ ] `docs/windows-setup.md` completed once; `./tools/win.sh run` starts the agent; `./tools/win.sh logs` shows "listening"
-- [ ] `./tools/win.sh state` lists the real open windows (Notepad, Explorer, Settings…) with correct process names
-- [ ] No shell junk in the list: no taskbar, desktop, Start menu, invisible tool windows (add any found to the filter in `win.rs` with a comment)
-- [ ] Opening a right-click menu in Notepad shows a `Popup` with an owner (or document why Windows doesn't give one)
-- [ ] `--focus ID` from the Mac brings the window to the front on Windows; failures are logged, not silent
-- [ ] Scenario `protocol/scenarios/recorded-*.json` captured from a real session (write a small recorder in fake-client if useful)
+- [x] `docs/windows-setup.md` completed once; `./tools/win.sh run` starts the agent; `./tools/win.sh logs` shows "listening"
+- [x] `./tools/win.sh state` lists the real open windows (Notepad, Explorer, Settings…) with correct process names
+- [x] No shell junk in the list: no taskbar, desktop, Start menu, invisible tool windows (add any found to the filter in `win.rs` with a comment)
+- [x] Opening a right-click menu in Notepad shows a `Popup` with an owner (or document why Windows doesn't give one)
+- [x] `--focus ID` from the Mac brings the window to the front on Windows; failures are logged, not silent
+- [x] Scenario `protocol/scenarios/recorded-*.json` captured from a real session (write a small recorder in fake-client if useful)
 
 ## M3 — Event hooks and canvas layout
 
