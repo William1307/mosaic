@@ -8,6 +8,7 @@
 use mosaic_hostcore::hlog;
 use mosaic_hostcore::source::{Snapshot, WindowSource};
 use mosaic_proto::{Rect, Size, Window, WindowKind};
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::mpsc::Sender;
 use std::sync::OnceLock;
@@ -37,8 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GWL_STYLE,
     GW_OWNER, MSG, OBJID_WINDOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_CAPTION,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Window classes that are part of the shell, never apps.
@@ -62,6 +63,8 @@ pub struct Win32Source {
     /// Top-left of the virtual screen; window rects are reported relative to it.
     origin: (i32, i32),
     canvas: Size,
+    /// Ids in the last snapshot, to log why a window that still exists left the list.
+    reported: HashSet<u64>,
 }
 
 impl Win32Source {
@@ -76,6 +79,7 @@ impl Win32Source {
                 width: 0,
                 height: 0,
             },
+            reported: HashSet::new(),
         };
         source.read_virtual_screen();
         source
@@ -189,6 +193,11 @@ impl WindowSource for Win32Source {
             .into_iter()
             .filter_map(|h| self.describe(h))
             .collect();
+        let now: HashSet<u64> = windows.iter().map(|w| w.id).collect();
+        for &id in self.reported.difference(&now) {
+            log_why_dropped(id);
+        }
+        self.reported = now;
         let fg = unsafe { GetForegroundWindow() };
         let focus = (!fg.is_invalid()).then(|| hwnd_to_id(fg));
         Snapshot { windows, focus }
@@ -270,6 +279,47 @@ impl WindowSource for Win32Source {
 
     fn canvas(&self) -> Option<Size> {
         Some(self.canvas)
+    }
+
+    fn restore(&mut self, id: u64) -> Result<bool, String> {
+        let Ok(hwnd) = Self::valid(id) else {
+            return Ok(false); // closed for real
+        };
+        unsafe {
+            if !IsIconic(hwnd).as_bool() {
+                return Ok(false);
+            }
+            // Back to its last size and place (Windows moves it onto a remaining display), no focus change.
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        Ok(true)
+    }
+}
+
+/// A window left the list: say why if it still exists (a display switch can minimize or cloak live windows).
+fn log_why_dropped(id: u64) {
+    let hwnd = id_to_hwnd(id);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return; // really gone
+        }
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let r = visible_bounds(hwnd).unwrap_or_default();
+        hlog!(
+            "window {id} left the list but exists: iconic={} visible={} cloaked={cloaked:#x} rect={},{} {}x{}",
+            IsIconic(hwnd).as_bool(),
+            IsWindowVisible(hwnd).as_bool(),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top
+        );
     }
 }
 

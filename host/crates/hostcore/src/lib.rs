@@ -7,6 +7,7 @@
 //! Nothing in this crate touches Win32, so all of it is unit-testable on macOS/Linux.
 
 pub mod arranger;
+pub mod display_switch;
 pub mod layout;
 pub mod log;
 pub mod server;

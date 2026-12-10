@@ -27,6 +27,11 @@ pub trait WindowSource: Send {
     fn canvas(&self) -> Option<Size> {
         None
     }
+    /// The display switch may have minimized `id` (see `display_switch`): show it again without
+    /// activating it, if it is minimized. `Ok(true)` if it was.
+    fn restore(&mut self, _id: u64) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// In-memory source driven by protocol messages. Used by the fake host (scenario replay)

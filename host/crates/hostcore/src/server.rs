@@ -4,6 +4,7 @@
 //! that any agent (or human) can follow without knowing an async runtime.
 
 use crate::arranger::{ArrangePolicy, Arranger};
+use crate::display_switch::DisplaySwitch;
 use crate::hlog;
 use crate::source::WindowSource;
 use crate::tracker::Tracker;
@@ -73,6 +74,7 @@ pub fn spawn(
         let (hub, source, interval) = (hub.clone(), source.clone(), config.poll_interval);
         let (changes, default_canvas) = (config.changes.take(), config.canvas);
         let mut arranger = config.layout.map(Arranger::new);
+        let mut switch = DisplaySwitch::new();
         thread::Builder::new().name("poll".into()).spawn(move || {
             let mut latency = Latency::new(Instant::now());
             loop {
@@ -81,6 +83,16 @@ pub fn spawn(
                     let mut src = source.lock().unwrap();
                     let snap = src.snapshot();
                     let canvas = src.canvas().unwrap_or(default_canvas);
+                    let listed = snap.windows.iter().map(|w| w.id).collect();
+                    for id in switch.update(canvas, &listed, Instant::now()) {
+                        match src.restore(id) {
+                            Ok(true) => {
+                                hlog!("display switch: restored {id}, which Windows minimized")
+                            }
+                            Ok(false) => {}
+                            Err(e) => hlog!("display switch: restore {id} failed: {e}"),
+                        }
+                    }
                     if let Some(a) = arranger.as_mut() {
                         for (id, rect) in a.plan(canvas, &snap.windows, Instant::now()) {
                             match src.move_window(id, rect) {
