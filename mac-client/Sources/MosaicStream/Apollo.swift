@@ -74,7 +74,7 @@ public enum Apollo {
     /// certificate, and remembers it (see `PairedHosts`).
     public static func pair(address: String, httpPort: Int = defaultHTTPPort, pin: String, deviceName: String,
                             identity: ClientIdentity, log: (String) -> Void = { _ in }) async throws -> PairedHost {
-        let strings = [pin, identity.certPem, identity.keyPem, identity.uniqueId, deviceName].map { strdup($0)! }
+        let strings = [pin, identity.certPem, identity.keyPem, identity.uniqueId, deviceName].map { $0.withCString { strdup($0)! } } // explicit: Swift 6.1 (CI) infers the wrong closure type for strdup($0)
         defer { strings.forEach { free($0) } } // the library keeps its own copies
         var config = PAIRING_CONFIG(pin: strings[0], clientCertPem: strings[1], clientKeyPem: strings[2],
                                     uniqueId: strings[3], clientDeviceName: strings[4], appVersion: nil)
