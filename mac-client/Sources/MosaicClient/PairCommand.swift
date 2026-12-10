@@ -29,16 +29,20 @@ enum PairCommand {
         dispatchMain()
     }
 
-    /// `MosaicClient --status HOST`: what a paired Apollo says about this Mac (HTTPS /serverinfo).
+    /// `MosaicClient --status HOST`: what a paired Apollo says about this Mac (HTTPS /serverinfo) and its apps.
     static func status(host: String) -> Never {
         Task {
             do {
                 guard let paired = PairedHosts.load()[host] else { throw MosaicStreamError("not paired with \(host)") }
-                let info = try await Apollo.serverInfo(paired, identity: try ClientIdentity.loadOrCreate())
+                let identity = try ClientIdentity.loadOrCreate()
+                let info = try await Apollo.serverInfo(paired, identity: identity)
                 print("status \(info.statusCode) \(info.statusMessage)")
                 for key in ["hostname", "appversion", "PairStatus", "Permission", "state", "currentgame",
                             "VirtualDisplayCapable", "VirtualDisplayDriverReady", "ServerCodecModeSupport", "MaxLumaPixelsHEVC"] {
                     print("  \(key): \(info[key] ?? "-")")
+                }
+                for app in try await Apollo.apps(paired, identity: identity) {
+                    print("  app: \(app.values["AppTitle"] ?? "-") id=\(app.values["ID"] ?? "-") uuid=\(app.values["UUID"] ?? "-")")
                 }
                 exit(0)
             } catch {

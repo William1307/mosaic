@@ -19,7 +19,7 @@ extension Apollo {
         guard info["PairStatus"] == "1" else {
             throw MosaicStreamError("\(host.address) doesn't accept this Mac (status \(info.statusCode) \(info.statusMessage)); pair again")
         }
-        let apps = try await request(host, identity: identity, path: "/applist").items.filter { $0.name == "App" }
+        let apps = try await self.apps(host, identity: identity)
         guard let app = apps.first(where: { $0.values["AppTitle"] == "Desktop" }) ?? apps.first, let appID = app.values["ID"] else {
             throw MosaicStreamError("Apollo has no apps to launch")
         }
@@ -42,6 +42,11 @@ extension Apollo {
             throw MosaicStreamError("Apollo refused \(path): \(response.statusCode) \(response.statusMessage)")
         }
         return LaunchedStream(sessionURL: url, serverInfo: info, riKey: riKey, riKeyID: riKeyID)
+    }
+
+    /// The host's apps (/applist), each with its AppTitle, ID and UUID.
+    public static func apps(_ host: PairedHost, identity: ClientIdentity) async throws -> [NvResponse.Item] {
+        try await request(host, identity: identity, path: "/applist").items.filter { $0.name == "App" }
     }
 
     /// Quits the running app, which also removes Apollo's virtual display.
