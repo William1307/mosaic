@@ -1,6 +1,6 @@
 # ADR-0002: Build the host on Apollo, not plain Sunshine
 
-- Status: accepted
+- Status: accepted; the choice of Apollo is superseded by ADR-0007 (Vibepollo), the approach stands
 - Date: 2026-12-08
 
 ## Context

@@ -56,6 +56,7 @@ window is translated back to canvas coordinates and injected through the normal 
 - ADR-0004 (proposed): window chrome and who owns Mac-side position.
 - ADR-0005: WinEvent hooks wake the poll loop; layout and move policy live in hostcore.
 - ADR-0006: build moonlight-common-c into the Mac client, decode the canvas once, crop it per window.
+- ADR-0007: ship the host as one package on Vibepollo, which runs the agent; fork only when we must.
 
 ## Known hard problems (tracked in MILESTONES)
 
