@@ -21,6 +21,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
@@ -176,15 +177,27 @@ impl WindowSource for Win32Source {
             let attached = fg_thread != 0
                 && fg_thread != me
                 && AttachThreadInput(me, fg_thread, true).as_bool();
+            // The foreground lock also yields to the process that sent the last input event, and a
+            // scheduled-task agent never has one: an empty mouse move makes it ours.
+            let nudge = INPUT {
+                r#type: INPUT_MOUSE,
+                ..Default::default()
+            };
+            SendInput(&[nudge], std::mem::size_of::<INPUT>() as i32);
             let _ = BringWindowToTop(hwnd);
             let ok = SetForegroundWindow(hwnd).as_bool();
             if attached {
                 let _ = AttachThreadInput(me, fg_thread, false);
             }
-            if ok {
+            // It can return TRUE and only flash the taskbar button, so check what actually won.
+            let now = GetForegroundWindow();
+            if ok && now == hwnd {
                 Ok(())
             } else {
-                Err(format!("SetForegroundWindow refused for window {id}"))
+                Err(format!(
+                    "focus {id} refused (SetForegroundWindow={ok}, foreground is {})",
+                    hwnd_to_id(now)
+                ))
             }
         }
     }
