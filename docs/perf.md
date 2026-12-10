@@ -59,8 +59,8 @@ skips them.
   new rect from the old picture for one frame, about 55 ms at this frame rate.
 - The rects themselves are on time: on the Mac they arrived at the same 1.5 s spacing as the host's
   moves, to within 10 ms (fake-client `--json`, timestamped).
-- To fix it, the gate needs to know which frame was captured after the move, for example a host
-  capture time on both the rect and the frame. That is a protocol change (ADR first).
+- Proposed fix: release on the first frame that shows the window's own pixels at the new rect
+  (ADR-0010). Exact capture times would need a Vibepollo patch.
 - Only jumps were sampled. The probe skips moves that overlap the old rect, so it can't measure a
   continuous drag or most resizes. Those use the same rect update path, so they should behave the same.
 
