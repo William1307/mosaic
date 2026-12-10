@@ -99,6 +99,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     private func focus(_ id: UInt64?) {
+        mosaicLog("host focus \(id.map(String.init) ?? "none")")
         guard let id, let window = nsWindows[id] else { return }
         if window.canBecomeKey {
             window.makeKeyAndOrderFront(nil)
@@ -114,12 +115,16 @@ final class WindowManager: NSObject, NSWindowDelegate {
               let window = notification.object as? NSWindow,
               let id = id(of: window),
               let request = registry.focusRequest(macKey: id) else { return }
+        mosaicLog("send focus_window \(id)")
         send(request)
     }
 
     /// The red close button asks the host; the window disappears when the host says it closed.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if let id = id(of: sender) { send(.closeWindow(id)) }
+        if let id = id(of: sender) {
+            mosaicLog("send close_window \(id)")
+            send(.closeWindow(id))
+        }
         return false
     }
 
