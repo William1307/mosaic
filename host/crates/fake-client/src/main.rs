@@ -10,6 +10,8 @@
 //!   --close ID  after the snapshot, ask the host to close window ID
 //!   --for SECS  exit after SECS seconds (default: run until the host disconnects)
 //!   --record PATH  on exit, write what the host sent as a scenario for mosaic-fake-host
+//!   --rtt N     toggle focus between two windows N times; print focus_window → focus_changed
+//!               round-trip median/max (an upper bound on change → client latency), then exit
 //!
 //! Exit code: 0 ok, 1 connection/protocol failure, 2 bad arguments, 3 host sent an error.
 
@@ -17,7 +19,7 @@ use mosaic_proto::{
     encode_line, read_message, write_message, Decoded, Hello, Message, Role, DEFAULT_PORT,
     PROTOCOL_VERSION,
 };
-use std::io::BufReader;
+use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -30,6 +32,7 @@ struct Args {
     close: Option<u64>,
     run_for: Option<Duration>,
     record: Option<String>,
+    rtt: Option<usize>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -41,6 +44,7 @@ fn parse_args() -> Result<Args, String> {
         close: None,
         run_for: None,
         record: None,
+        rtt: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -59,12 +63,13 @@ fn parse_args() -> Result<Args, String> {
             "--focus" => a.focus = Some(val()?.parse().map_err(|e| format!("--focus: {e}"))?),
             "--close" => a.close = Some(val()?.parse().map_err(|e| format!("--close: {e}"))?),
             "--record" => a.record = Some(val()?),
+            "--rtt" => a.rtt = Some(val()?.parse().map_err(|e| format!("--rtt: {e}"))?),
             "--for" => {
                 let secs: f64 = val()?.parse().map_err(|e| format!("--for: {e}"))?;
                 a.run_for = Some(Duration::from_secs_f64(secs));
             }
             "-h" | "--help" => {
-                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS] [--record PATH]");
+                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS] [--record PATH] [--rtt N]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
@@ -108,6 +113,61 @@ fn summary(msg: &Message) -> String {
     }
 }
 
+/// Alternate `focus_window` between two windows (starting with one that isn't focused, since
+/// focusing the focused window changes nothing) and time each until its `focus_changed`.
+fn measure_rtt(
+    stream: &mut TcpStream,
+    reader: &mut impl BufRead,
+    ids: &[u64],
+    focus: Option<u64>,
+    n: usize,
+) -> Result<String, String> {
+    let mut pair: Vec<u64> = ids.iter().copied().filter(|&i| Some(i) != focus).collect();
+    if let Some(f) = focus.filter(|f| ids.contains(f)) {
+        pair.truncate(1);
+        pair.push(f);
+    }
+    if pair.len() < 2 || n == 0 {
+        return Err("--rtt needs N > 0 and at least two windows on the host".into());
+    }
+    let mut samples = Vec::with_capacity(n);
+    for i in 0..n {
+        let target = pair[i % 2];
+        let t = Instant::now();
+        write_message(stream, &Message::FocusWindow { id: target }).map_err(|e| e.to_string())?;
+        loop {
+            if t.elapsed() > Duration::from_secs(5) {
+                return Err(format!("no focus_changed for {target} within 5 s"));
+            }
+            match read_message(reader) {
+                Ok(Some(Decoded::Message(Message::FocusChanged { id: Some(id) })))
+                    if id == target =>
+                {
+                    break
+                }
+                Ok(Some(Decoded::Message(Message::Error { message }))) => return Err(message),
+                Ok(Some(_)) => {}
+                Ok(None) => return Err("host closed the connection".into()),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        samples.push(t.elapsed());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    samples.sort();
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    Ok(format!(
+        "focus round trip: n={n} median={:.1}ms max={:.1}ms",
+        ms(samples[n / 2]),
+        ms(samples[n - 1])
+    ))
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -142,6 +202,7 @@ fn main() -> ExitCode {
     let mut saw_error = false;
     let mut canvas = None;
     let mut steps = Vec::new();
+    let (mut ids, mut focus) = (Vec::new(), None);
 
     loop {
         if args.run_for.is_some_and(|d| started.elapsed() >= d) {
@@ -177,6 +238,12 @@ fn main() -> ExitCode {
         }
         saw_error |= matches!(msg, Message::Error { .. });
         match &msg {
+            Message::WindowOpened { window } => ids.push(window.id),
+            Message::WindowClosed { id } => ids.retain(|i| i != id),
+            Message::FocusChanged { id } => focus = *id,
+            _ => {}
+        }
+        match &msg {
             Message::Hello(h) => canvas = h.canvas,
             Message::WindowOpened { .. }
             | Message::WindowUpdated { .. }
@@ -189,6 +256,18 @@ fn main() -> ExitCode {
         }
 
         if msg == Message::SnapshotComplete {
+            if let Some(n) = args.rtt {
+                return match measure_rtt(&mut stream, &mut reader, &ids, focus, n) {
+                    Ok(line) => {
+                        println!("{line}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             for cmd in [
                 args.focus.map(|id| Message::FocusWindow { id }),
                 args.close.map(|id| Message::CloseWindow { id }),
@@ -228,5 +307,60 @@ fn main() -> ExitCode {
         ExitCode::from(3)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mosaic_hostcore::{spawn, MemorySource, ServerConfig};
+    use mosaic_proto::{Rect, Size, Window, WindowKind};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn rtt_toggles_focus_and_reports() {
+        let src = Arc::new(Mutex::new(MemorySource::new()));
+        for id in [1, 2] {
+            let window = Window {
+                id,
+                pid: 1,
+                process: "app.exe".into(),
+                title: String::new(),
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                },
+                kind: WindowKind::Normal,
+                owner: None,
+            };
+            src.lock().unwrap().apply(&Message::WindowOpened { window });
+        }
+        src.lock()
+            .unwrap()
+            .apply(&Message::FocusChanged { id: Some(1) });
+        let cfg = ServerConfig {
+            name: "test".into(),
+            canvas: Size {
+                width: 100,
+                height: 100,
+            },
+            poll_interval: Duration::from_millis(5),
+            changes: None,
+            layout: None,
+        };
+        let addr = spawn(TcpListener::bind("127.0.0.1:0").unwrap(), cfg, src)
+            .unwrap()
+            .local_addr;
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let line = measure_rtt(&mut stream, &mut reader, &[1, 2], Some(1), 4).unwrap();
+        assert!(line.starts_with("focus round trip: n=4 "), "{line}");
+        assert!(measure_rtt(&mut stream, &mut reader, &[1], Some(1), 4).is_err());
     }
 }
