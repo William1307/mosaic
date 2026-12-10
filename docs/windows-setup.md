@@ -65,6 +65,23 @@ Register-ScheduledTask -TaskName MosaicAgent -Action $action -Principal $princip
 `./tools/win.sh run` builds, stops any old agent, and starts this task. `LogonType Interactive`
 means it only runs while you're logged in on the desktop, which is exactly what we want.
 
+### Or let Vibepollo start it with the session (ADR-0007)
+
+Add this app to `C:\Program Files\Apollo\config\apps.json` (elevated; give it a new `uuid`), then
+`Restart-Service ApolloService`, since Vibepollo reads the file only at start. Then
+`swift run MosaicClient --host WINPC --stream WINPC --app Mosaic` starts the agent with the session
+and stops it at the end. Stop the scheduled-task agent first, or `do` will stop it for you.
+
+```json
+{
+  "name": "Mosaic", "uuid": "<New-Guid>", "image-path": "desktop.png",
+  "prep-cmd": [{ "do": "C:\\Users\\YOU\\mosaic\\host\\target\\debug\\mosaic-agent.exe --stop",
+                 "undo": "C:\\Users\\YOU\\mosaic\\host\\target\\debug\\mosaic-agent.exe --stop",
+                 "elevated": false }],
+  "detached": ["C:\\Users\\YOU\\mosaic\\host\\target\\debug\\mosaic-agent.exe --log C:\\Users\\YOU\\mosaic-agent.log"]
+}
+```
+
 ## 5. Firewall (elevated)
 
 ```powershell

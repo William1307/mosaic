@@ -36,9 +36,10 @@ the same `global_prep_cmd` / per-app `prep-cmd`, `detached` and `state-cmd` sett
    files only when unavoidable.
 2. **One installer, no fork (now):** "Mosaic Host" installs a pinned Vibepollo release, mosaic-agent
    and their configuration. Updating Vibepollo means bumping the pin after the checks pass on it.
-3. **Vibepollo runs the agent.** The installer adds a "Mosaic" app to `apps.json`. Its prep-cmd `do`
-   starts the agent and returns at once (the agent goes to the background; `do` must not block), and
-   `undo` stops it. The Mac client launches that app instead of "Desktop", then connects to the
+3. **Vibepollo runs the agent.** The installer adds a "Mosaic" app to `apps.json`. Its `detached`
+   command starts the agent (Vibepollo doesn't wait for it, so `do` never blocks), and prep-cmd `undo`
+   runs `mosaic-agent --stop`. `do` runs `--stop` too, to clear an agent left by a session whose
+   `undo` never ran. The Mac client launches that app instead of "Desktop", then connects to the
    side channel, retrying until the agent listens. The agent then only runs during a session, in the
    console user's session, and knows the session's client from `APOLLO_CLIENT_UUID`. The scheduled task
    stays as a developer tool.
