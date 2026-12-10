@@ -11,16 +11,16 @@ previous one's list is all DONE, except where marked parallel.
 - [x] Swift: MosaicCore (messages, framer, registry, mapping) + tests; MosaicClient placeholder app
 - [x] tools/, CLAUDE.md files, subagents, CI
 
-## M1 — Window sync works end-to-end with the fake host (Mac only)
+## M1 — Window sync works end-to-end with the fake host (Mac only) ✅
 
 Done when:
-- [ ] `./tools/check.sh` passes on the Mac, including `swift test`
-- [ ] With `mosaic-fake-host --speed 2` running, `swift run MosaicClient --dump-state /tmp/mosaic-state.json`
+- [x] `./tools/check.sh` passes on the Mac, including `swift test`
+- [x] With `mosaic-fake-host --speed 2` running, `swift run MosaicClient --dump-state /tmp/mosaic-state.json`
       shows one placeholder window per scenario window, and they open/close in step with the scenario
-- [ ] `./tools/snap.sh m1` reports `problems=0` while the Save As dialog is open
-- [ ] The dialog (owner 1001) stays attached to Notepad when you drag Notepad on the Mac
-- [ ] Clicking a Mac window sends `focus_window`, and the fake host's resulting `focus_changed` doesn't bounce back (no loop in the logs)
-- [ ] The red close button sends `close_window` and the window disappears only after `window_closed`
+- [x] `./tools/snap.sh m1` reports `problems=0` while the Save As dialog is open
+- [x] The dialog (owner 1001) stays attached to Notepad when you drag Notepad on the Mac
+- [x] Clicking a Mac window sends `focus_window`, and the fake host's resulting `focus_changed` doesn't bounce back (no loop in the logs)
+- [x] The red close button sends `close_window` and the window disappears only after `window_closed`
 
 ## M2 — Real agent on Windows (parallel with M1) ✅
 
