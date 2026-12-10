@@ -19,6 +19,9 @@ final class PlaceholderView: NSView {
         label.textColor = .white
         label.maximumNumberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
+        // The window size comes from the host: the label clips rather than growing small popups.
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         addSubview(label)
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: centerXAnchor),
