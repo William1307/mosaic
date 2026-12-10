@@ -32,13 +32,13 @@ Done when:
 - [x] `--focus ID` from the Mac brings the window to the front on Windows; failures are logged, not silent
 - [x] Scenario `protocol/scenarios/recorded-*.json` captured from a real session (write a small recorder in fake-client if useful)
 
-## M3 — Event hooks and canvas layout
+## M3 — Event hooks and canvas layout ✅
 
 Done when:
-- [ ] Polling replaced by `SetWinEventHook` (create/destroy/show/hide/location/name/foreground) with a slow poll as a safety net; ADR written
-- [ ] Latency from Windows change to Mac message < 30 ms (measured, logged)
-- [ ] Layout engine in `hostcore` (pure, tested): given window sizes and canvas size, place top-level windows so none overlap; owned windows stay near their owner
-- [ ] Agent moves windows on the canvas per layout (`SetWindowPos`), without fighting apps that move themselves (rate-limit, tests for the policy)
+- [x] Polling replaced by `SetWinEventHook` (create/destroy/show/hide/location/name/foreground) with a slow poll as a safety net; ADR written
+- [x] Latency from Windows change to Mac message < 30 ms (measured, logged)
+- [x] Layout engine in `hostcore` (pure, tested): given window sizes and canvas size, place top-level windows so none overlap; owned windows stay near their owner
+- [x] Agent moves windows on the canvas per layout (`SetWindowPos`), without fighting apps that move themselves (rate-limit, tests for the policy)
 
 ## M4 — Video: crop windows out of a real Apollo stream
 
