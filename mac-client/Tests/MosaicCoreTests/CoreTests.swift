@@ -161,3 +161,49 @@ final class NvResponseTests: XCTestCase {
         XCTAssertNil(NvResponse(xml: Data("<root><a>1</a></root>".utf8)), "no status_code")
     }
 }
+
+final class MoveProbeTests: XCTestCase {
+    /// A frame where `page` is flat white and everything else is dark.
+    private func frame(at t: Double, page: Rect?) -> MoveProbe.Frame {
+        MoveProbe.Frame(at: t) { x, y in
+            guard let r = page, x >= r.x, x < r.x + r.width, y >= r.y, y < r.y + r.height else { return (20, 40, 60) }
+            return (249, 249, 249)
+        }
+    }
+
+    private let a = Rect(x: 0, y: 0, width: 400, height: 300)
+    private let b = Rect(x: 1000, y: 800, width: 400, height: 300)
+
+    func testRectFirstCountsStaleFrames() {
+        var probe = MoveProbe()
+        XCTAssertEqual(probe.frame(frame(at: 0.0, page: a)), [])
+        XCTAssertNil(probe.moved(7, from: a, to: b, at: 0.010))
+        XCTAssertEqual(probe.frame(frame(at: 0.016, page: a)), []) // still the old picture
+        let done = probe.frame(frame(at: 0.033, page: b))
+        XCTAssertEqual(done, [MoveProbe.Result(id: 7, rectAt: 0.010, videoAt: 0.033, staleFrames: 1)])
+        XCTAssertEqual(done[0].lag, 0.023, accuracy: 1e-9)
+        XCTAssertEqual(probe.frame(frame(at: 0.050, page: b)), []) // reported once
+    }
+
+    func testVideoFirstIsNegativeLag() {
+        var probe = MoveProbe()
+        _ = probe.frame(frame(at: 0.0, page: a))
+        _ = probe.frame(frame(at: 0.016, page: b))
+        let r = probe.moved(7, from: a, to: b, at: 0.020)
+        XCTAssertEqual(r?.videoAt, 0.016)
+        XCTAssertLessThan(r!.lag, 0)
+    }
+
+    func testOverlappingMoveIsSkipped() {
+        var probe = MoveProbe()
+        let near = Rect(x: 100, y: 50, width: 400, height: 300)
+        XCTAssertNil(probe.moved(7, from: a, to: near, at: 0.01))
+        XCTAssertEqual(probe.frame(frame(at: 0.02, page: near)), [])
+    }
+
+    func testPointerOverOneProbePointStillCounts() {
+        let withPointer = MoveProbe.Frame(at: 0) { x, y in (x == 200 && y == 150) ? (0, 0, 0) : (249, 249, 249) }
+        XCTAssertTrue(MoveProbe.showsPage(withPointer, 200, 150))
+        XCTAssertFalse(MoveProbe.showsPage(frame(at: 0, page: nil), 200, 150))
+    }
+}

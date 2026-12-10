@@ -15,6 +15,16 @@ final class DecodedFrame: @unchecked Sendable { // immutable
         self.pixelBuffer = pixelBuffer
         self.backing = backing
     }
+
+    /// One BGRA pixel at canvas (x, y), read on the CPU (debug probe only).
+    func pixel(_ x: Int, _ y: Int) -> MoveProbe.Pixel? {
+        guard x >= 0, y >= 0, x < CVPixelBufferGetWidth(pixelBuffer), y < CVPixelBufferGetHeight(pixelBuffer) else { return nil }
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let p = base.advanced(by: y * CVPixelBufferGetBytesPerRow(pixelBuffer) + x * 4).assumingMemoryBound(to: UInt8.self)
+        return (p[2], p[1], p[0])
+    }
 }
 
 /// One VideoToolbox session for the whole canvas (ADR-0006). Not thread-safe: call `decode` from a

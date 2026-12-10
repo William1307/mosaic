@@ -7,7 +7,7 @@ import MosaicStream
 ///
 ///   swift run MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]
 ///   swift run MosaicClient --pair APOLLO_HOST [--pin NNNN]
-///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG]
+///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG] [--probe-moves]
 struct Options {
     var host = "127.0.0.1"
     var port = defaultPort
@@ -29,6 +29,8 @@ struct Options {
     var bitrateKbps = 30_000
     /// Write the latest decoded canvas frame here every 5 s (to see what Apollo sends).
     var saveFramePath: String?
+    /// Log how far apart each window move's rect and video arrive (MoveProbe).
+    var probeMoves = false
 
     static func parse(_ args: [String]) -> Options {
         var o = Options()
@@ -74,6 +76,8 @@ struct Options {
             case "--bitrate":
                 guard let v = it.next(), let n = Int(v), n >= 500 else { fail("--bitrate needs kbps >= 500") }
                 o.bitrateKbps = n
+            case "--probe-moves":
+                o.probeMoves = true
             case "--save-frame":
                 guard let v = it.next() else { fail("--save-frame needs a path") }
                 o.saveFramePath = v
@@ -81,7 +85,7 @@ struct Options {
                 print("usage: MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]")
                 print("       MosaicClient --pair APOLLO_HOST [--pin NNNN]")
                 print("       MosaicClient --status APOLLO_HOST")
-                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG]")
+                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG] [--probe-moves]")
                 exit(0)
             default:
                 fail("unknown argument \(flag)")
@@ -176,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         connection.onStatus = { status in mosaicLog(status) }
         self.connection = connection
         self.windows = manager
+        if options.probeMoves { manager.probe = MoveProbe() }
 
         mosaicLog("connecting to \(options.host):\(options.port), \(scale) px/pt")
         connection.start()

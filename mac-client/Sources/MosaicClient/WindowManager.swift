@@ -13,6 +13,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     var mapping: CanvasMapping
     var onChange: (() -> Void)?
     let renderer: CanvasRenderer
+    /// --probe-moves: log how far each window move's rect and video are apart (MoveProbe).
+    var probe: MoveProbe?
 
     private let send: (Message) -> Void
     /// Set while we apply host changes: AppKit key-window moves then (e.g. a new key window
@@ -42,8 +44,11 @@ final class WindowManager: NSObject, NSWindowDelegate {
                 mosaicLog("host error: \(text)")
             case .opened(let w):
                 open(w)
-            case .updated(_, let w):
+            case .updated(let old, let w):
                 update(w)
+                if probe != nil, old.rect != w.rect, let r = probe?.moved(w.id, from: old.rect, to: w.rect, at: CACurrentMediaTime()) {
+                    logProbe(r)
+                }
             case .closed(let w):
                 close(w.id)
             case .focus(let id):
@@ -58,7 +63,14 @@ final class WindowManager: NSObject, NSWindowDelegate {
     /// A new decoded canvas frame: every window redraws its slice.
     func show(_ frame: DecodedFrame) {
         renderer.frame = frame
+        if probe != nil {
+            for r in probe?.frame(MoveProbe.Frame(at: CACurrentMediaTime(), pixel: frame.pixel)) ?? [] { logProbe(r) }
+        }
         for window in nsWindows.values { (window.contentView as? CropView)?.render() }
+    }
+
+    private func logProbe(_ r: MoveProbe.Result) {
+        mosaicLog(String(format: "probe: move %llu video %+.1f ms after rect, %d stale frames", r.id, r.lag * 1000, r.staleFrames))
     }
 
     func id(of window: NSWindow) -> UInt64? {
