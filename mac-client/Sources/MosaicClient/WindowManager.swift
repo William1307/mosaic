@@ -15,6 +15,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     let renderer: CanvasRenderer
     /// --probe-moves: log how far each window move's rect and video are apart (MoveProbe).
     var probe: MoveProbe?
+    /// Moves wait for the next decoded frame (RectGate), so the crop never shows old pixels at the new rect.
+    private var gate = RectGate()
 
     private let send: (Message) -> Void
     /// Set while we apply host changes: AppKit key-window moves then (e.g. a new key window
@@ -34,6 +36,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             switch change {
             case .hostHello(let hello):
                 closeAll()
+                gate = RectGate()
                 renderer.helloCanvas = hello.canvas
                 let canvas = hello.canvas.map { "\($0.width)x\($0.height)" } ?? "?"
                 mosaicLog("host \(hello.name) (protocol \(hello.protocolVersion), canvas \(canvas))")
@@ -45,11 +48,17 @@ final class WindowManager: NSObject, NSWindowDelegate {
             case .opened(let w):
                 open(w)
             case .updated(let old, let w):
-                update(w)
+                if gate.shouldHold(old: old, new: w) {
+                    gate.hold(w, at: CACurrentMediaTime())
+                    DispatchQueue.main.asyncAfter(deadline: .now() + gate.maxWait) { [weak self] in self?.releaseExpired() }
+                } else {
+                    update(w)
+                }
                 if probe != nil, old.rect != w.rect, let r = probe?.moved(w.id, from: old.rect, to: w.rect, at: CACurrentMediaTime()) {
                     logProbe(r)
                 }
             case .closed(let w):
+                gate.drop(w.id)
                 close(w.id)
             case .focus(let id):
                 focus(id)
@@ -63,10 +72,24 @@ final class WindowManager: NSObject, NSWindowDelegate {
     /// A new decoded canvas frame: every window redraws its slice.
     func show(_ frame: DecodedFrame) {
         renderer.frame = frame
+        apply(gate.frameArrived())
         if probe != nil {
             for r in probe?.frame(MoveProbe.Frame(at: CACurrentMediaTime(), pixel: frame.pixel)) ?? [] { logProbe(r) }
         }
         for window in nsWindows.values { (window.contentView as? CropView)?.render() }
+    }
+
+    private func releaseExpired() {
+        apply(gate.expired(at: CACurrentMediaTime()))
+    }
+
+    /// Apply held host updates outside `handle`: still host changes, so mark them as such.
+    private func apply(_ held: [RemoteWindow]) {
+        guard !held.isEmpty else { return }
+        applyingHost = true
+        defer { applyingHost = false }
+        held.forEach(update)
+        onChange?()
     }
 
     private func logProbe(_ r: MoveProbe.Result) {

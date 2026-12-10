@@ -207,3 +207,32 @@ final class MoveProbeTests: XCTestCase {
         XCTAssertFalse(MoveProbe.showsPage(frame(at: 0, page: nil), 200, 150))
     }
 }
+
+final class RectGateTests: XCTestCase {
+    func testMoveWaitsForTheNextFrame() {
+        var gate = RectGate()
+        let old = win(1), moved = win(1, x: 500)
+        XCTAssertTrue(gate.shouldHold(old: old, new: moved))
+        XCTAssertFalse(gate.shouldHold(old: old, new: win(1, title: "renamed")), "title only: apply now")
+        gate.hold(moved, at: 0)
+        XCTAssertEqual(gate.frameArrived(), [moved])
+        XCTAssertEqual(gate.frameArrived(), [], "released once")
+    }
+
+    func testLaterUpdateReplacesAndKeepsOrder() {
+        var gate = RectGate()
+        let a = win(1, x: 500), b = win(1, title: "renamed", x: 500)
+        gate.hold(a, at: 0)
+        XCTAssertTrue(gate.shouldHold(old: a, new: b), "queued behind the waiting move")
+        gate.hold(b, at: 0.05)
+        XCTAssertEqual(gate.expired(at: 0.09), [], "wait counts from the first hold")
+        XCTAssertEqual(gate.expired(at: 0.1), [b])
+    }
+
+    func testClosedWindowIsDropped() {
+        var gate = RectGate()
+        gate.hold(win(1, x: 500), at: 0)
+        gate.drop(1)
+        XCTAssertEqual(gate.frameArrived(), [])
+    }
+}
