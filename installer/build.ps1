@@ -33,7 +33,7 @@ try {
 $agent = Join-Path $root 'host\target\release\mosaic-agent.exe'
 $version = (Select-String -Path (Join-Path $root 'host\Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
-$iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+$iscc = Get-Command iscc -ErrorAction SilentlyContinue | ForEach-Object Source  # StrictMode: no .Source on $null
 if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
 if (-not (Test-Path $iscc)) { throw "Inno Setup 6 not found (ISCC.exe); install it from https://jrsoftware.org/isdl.php" }
 
