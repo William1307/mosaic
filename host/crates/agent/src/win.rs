@@ -1,13 +1,17 @@
 //! Win32 implementation of `WindowSource`.
 //!
-//! For now (milestone M2) this polls with `EnumWindows`. Milestone M3 replaces polling with
-//! `SetWinEventHook` (EVENT_OBJECT_CREATE/DESTROY/LOCATIONCHANGE/NAMECHANGE, EVENT_SYSTEM_FOREGROUND)
-//! and adds canvas layout. Keep the filtering rules here in one place: they are heuristics and
-//! will be refined with real apps (see docs/MILESTONES.md, M6).
+//! State is read with `EnumWindows` snapshots; [`spawn_hooks`] wakes the poll loop through
+//! `SetWinEventHook` so changes arrive in milliseconds, not at the next poll (ADR-0005).
+//! Keep the filtering rules here in one place: they are heuristics and will be refined with
+//! real apps (see docs/MILESTONES.md, M6).
 
+use mosaic_hostcore::hlog;
 use mosaic_hostcore::source::{Snapshot, WindowSource};
 use mosaic_proto::{Rect, Size, Window, WindowKind};
 use std::ffi::c_void;
+use std::sync::mpsc::Sender;
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use windows::core::{BOOL, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
@@ -18,17 +22,22 @@ use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow,
-    GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-    SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP,
+    BringWindowToTop, DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, CHILDID_SELF,
+    EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GWL_STYLE,
+    GW_OWNER, MSG, OBJID_WINDOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Window classes that are part of the shell, never apps.
@@ -239,6 +248,68 @@ impl WindowSource for Win32Source {
                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
             )
             .map_err(|e| format!("SetWindowPos {id}: {e}"))
+        }
+    }
+}
+
+/// Event ranges that can change what a snapshot returns.
+const HOOKED: &[(u32, u32)] = &[
+    (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+    (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+    (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), // create, destroy, show, hide
+    (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE),
+    (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+];
+
+/// WinEvent callbacks carry no user data, so the channel is global. Set once by `spawn_hooks`.
+static CHANGES: OnceLock<Sender<Instant>> = OnceLock::new();
+
+/// Start the thread that turns WinEvents into "changed now" signals on `tx`. If it fails or
+/// dies, `tx` is dropped or goes quiet and the server falls back to its poll interval.
+pub fn spawn_hooks(tx: Sender<Instant>) -> std::io::Result<()> {
+    CHANGES
+        .set(tx)
+        .map_err(|_| std::io::Error::other("hooks already started"))?;
+    std::thread::Builder::new()
+        .name("winevent".into())
+        .spawn(|| unsafe {
+            for &(min, max) in HOOKED {
+                let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+                if SetWinEventHook(min, max, None, Some(on_win_event), 0, 0, flags).is_invalid() {
+                    hlog!("SetWinEventHook {min:#x}..{max:#x} failed; that range is polled only");
+                }
+            }
+            // Out-of-context hooks are delivered through this thread's message queue.
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            hlog!("WinEvent thread stopped; falling back to polling");
+        })?;
+    Ok(())
+}
+
+unsafe extern "system" fn on_win_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let window_itself = id_object == OBJID_WINDOW.0 && id_child == CHILDID_SELF as i32;
+    let relevant = match event {
+        EVENT_SYSTEM_FOREGROUND => true,
+        // Fired at frame rate by child controls during drags and layout; only top-level matters.
+        EVENT_OBJECT_LOCATIONCHANGE | EVENT_OBJECT_NAMECHANGE => {
+            window_itself && GetAncestor(hwnd, GA_ROOT) == hwnd
+        }
+        _ => window_itself,
+    };
+    if relevant {
+        if let Some(tx) = CHANGES.get() {
+            let _ = tx.send(Instant::now());
         }
     }
 }

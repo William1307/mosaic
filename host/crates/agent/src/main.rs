@@ -2,6 +2,7 @@
 //!
 //!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]
 //!
+//!   --poll-ms N  safety-net poll interval; WinEvent hooks deliver changes sooner (default 1000)
 //!   --layout     move windows on the canvas so none overlap (off while the canvas is the real
 //!                desktop; see ADR-0005)
 //!
@@ -37,7 +38,7 @@ fn main() -> ExitCode {
 
     let mut listen = format!("0.0.0.0:{DEFAULT_PORT}");
     let mut log_path: Option<PathBuf> = None;
-    let mut poll_ms: u64 = 100;
+    let mut poll_ms: u64 = 1000;
     let mut layout = false;
     let mut name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows-host".into());
 
@@ -96,6 +97,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Err(e) = win::spawn_hooks(tx) {
+        hlog!("WinEvent hooks unavailable ({e}); polling every {poll_ms} ms");
+    }
     if layout {
         hlog!("layout on: windows will be moved so none overlap");
     }
@@ -103,7 +108,7 @@ fn main() -> ExitCode {
         name,
         canvas,
         poll_interval: Duration::from_millis(poll_ms),
-        changes: None,
+        changes: Some(rx),
         layout: layout.then(ArrangePolicy::default),
     };
     if let Err(e) = spawn(listener, cfg, Arc::new(Mutex::new(source))) {
