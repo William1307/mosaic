@@ -7,6 +7,19 @@ final class ApolloTests: XCTestCase {
         XCTAssertEqual(ApolloHTTP.der(fromPEM: pem), Data([0, 1, 2, 3, 4]))
     }
 
+    /// A corrupt hosts.json must make save throw, not get overwritten with only the new host.
+    func testSaveRefusesToOverwriteCorruptHostsFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mosaic-hosts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("hosts.json")
+        try Data("not json".utf8).write(to: file)
+
+        let host = PairedHost(address: "10.0.0.2", httpPort: 47989, httpsPort: 47984, serverCertPem: "pem")
+        XCTAssertThrowsError(try PairedHosts.save(host, in: dir))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "not json")
+    }
+
     /// The C state machine loop ends with an error, not a hang, when the host isn't there.
     func testPairingWithNoHostFailsCleanly() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mosaic-pair-\(UUID().uuidString)")

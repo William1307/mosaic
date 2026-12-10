@@ -23,6 +23,32 @@ final class ClientIdentityTests: XCTestCase {
         XCTAssertEqual(again.uniqueId, first.uniqueId)
     }
 
+    func testEmptyDirectoryCreatesFilesThenReturnsSameUniqueId() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mosaic-id-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let first = try ClientIdentity.loadOrCreate(in: dir)
+        for name in ["client.crt", "client.key", "uniqueid"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path), name)
+        }
+        XCTAssertEqual(try ClientIdentity.loadOrCreate(in: dir).uniqueId, first.uniqueId)
+    }
+
+    /// A partial identity must not be silently replaced: that would orphan the paired hosts.
+    func testPartialIdentityThrowsAndWritesNothing() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mosaic-id-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("cert".utf8).write(to: dir.appendingPathComponent("client.crt"))
+
+        XCTAssertThrowsError(try ClientIdentity.loadOrCreate(in: dir)) { error in
+            XCTAssertTrue(String(describing: error).contains("client.key"), "\(error)")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("client.key").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("uniqueid").path))
+    }
+
     func testRejectsBadPem() {
         XCTAssertThrowsError(try ClientIdentity(certPem: "nope", keyPem: "nope", uniqueId: "0"))
     }

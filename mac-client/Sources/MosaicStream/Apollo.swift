@@ -157,12 +157,22 @@ public enum Apollo {
 /// Paired hosts, in hosts.json next to the client identity.
 public enum PairedHosts {
     public static func load(in directory: URL = ClientIdentity.defaultDirectory) -> [String: PairedHost] {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent("hosts.json")) else { return [:] }
-        return (try? JSONDecoder().decode([String: PairedHost].self, from: data)) ?? [:]
+        (try? loadStrict(in: directory)) ?? [:]
+    }
+
+    /// `[:]` only when hosts.json does not exist; a file that can't be read or decoded throws.
+    public static func loadStrict(in directory: URL = ClientIdentity.defaultDirectory) throws -> [String: PairedHost] {
+        let url = directory.appendingPathComponent("hosts.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        do {
+            return try JSONDecoder().decode([String: PairedHost].self, from: Data(contentsOf: url))
+        } catch {
+            throw MosaicStreamError("cannot read \(url.path): \(error.localizedDescription)")
+        }
     }
 
     public static func save(_ host: PairedHost, in directory: URL = ClientIdentity.defaultDirectory) throws {
-        var all = load(in: directory)
+        var all = try loadStrict(in: directory) // a corrupt file must not be overwritten with just this host
         all[host.address] = host
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

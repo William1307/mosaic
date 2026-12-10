@@ -29,10 +29,18 @@ public struct ClientIdentity {
         let certURL = directory.appendingPathComponent("client.crt")
         let keyURL = directory.appendingPathComponent("client.key")
         let idURL = directory.appendingPathComponent("uniqueid")
-        if let cert = try? String(contentsOf: certURL, encoding: .utf8),
-           let key = try? String(contentsOf: keyURL, encoding: .utf8),
-           let id = try? String(contentsOf: idURL, encoding: .utf8) {
+        let files = [certURL, keyURL, idURL]
+        let present = files.filter { fm.fileExists(atPath: $0.path) }
+        if present.count == files.count {
+            let cert = try String(contentsOf: certURL, encoding: .utf8)
+            let key = try String(contentsOf: keyURL, encoding: .utf8)
+            let id = try String(contentsOf: idURL, encoding: .utf8)
             return try ClientIdentity(certPem: cert, keyPem: key, uniqueId: id.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if !present.isEmpty {
+            // Overwriting would orphan the paired host's certificate, so refuse and touch nothing.
+            let missing = files.filter { !present.contains($0) }.map(\.lastPathComponent).joined(separator: ", ")
+            throw MosaicStreamError("client identity in \(directory.path) is incomplete (missing \(missing)); not creating a new one, which would break pairing. Restore the missing files, or delete the folder and pair again")
         }
         let (cert, key) = try makeCertificate()
         let id = (0..<8).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined()
