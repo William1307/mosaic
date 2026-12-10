@@ -159,3 +159,20 @@ fn main() -> ExitCode {
         source.lock().unwrap().reset();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_scenario_loads() {
+        let dir = super::default_scenario().with_file_name("");
+        let mut n = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "json") {
+                super::load(&path).unwrap();
+                n += 1;
+            }
+        }
+        assert!(n > 0, "no scenarios in {}", dir.display());
+    }
+}

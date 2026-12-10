@@ -9,6 +9,7 @@
 //!   --focus ID  after the snapshot, ask the host to focus window ID
 //!   --close ID  after the snapshot, ask the host to close window ID
 //!   --for SECS  exit after SECS seconds (default: run until the host disconnects)
+//!   --record PATH  on exit, write what the host sent as a scenario for mosaic-fake-host
 //!
 //! Exit code: 0 ok, 1 connection/protocol failure, 2 bad arguments, 3 host sent an error.
 
@@ -28,6 +29,7 @@ struct Args {
     focus: Option<u64>,
     close: Option<u64>,
     run_for: Option<Duration>,
+    record: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -38,6 +40,7 @@ fn parse_args() -> Result<Args, String> {
         focus: None,
         close: None,
         run_for: None,
+        record: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -55,12 +58,13 @@ fn parse_args() -> Result<Args, String> {
             "--once" => a.once = true,
             "--focus" => a.focus = Some(val()?.parse().map_err(|e| format!("--focus: {e}"))?),
             "--close" => a.close = Some(val()?.parse().map_err(|e| format!("--close: {e}"))?),
+            "--record" => a.record = Some(val()?),
             "--for" => {
                 let secs: f64 = val()?.parse().map_err(|e| format!("--for: {e}"))?;
                 a.run_for = Some(Duration::from_secs_f64(secs));
             }
             "-h" | "--help" => {
-                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS]");
+                println!("usage: mosaic-fake-client [--host ADDR] [--json] [--once] [--focus ID] [--close ID] [--for SECS] [--record PATH]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
@@ -136,6 +140,8 @@ fn main() -> ExitCode {
     }
     let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
     let mut saw_error = false;
+    let mut canvas = None;
+    let mut steps = Vec::new();
 
     loop {
         if args.run_for.is_some_and(|d| started.elapsed() >= d) {
@@ -170,6 +176,17 @@ fn main() -> ExitCode {
             println!("{}", summary(&msg));
         }
         saw_error |= matches!(msg, Message::Error { .. });
+        match &msg {
+            Message::Hello(h) => canvas = h.canvas,
+            Message::WindowOpened { .. }
+            | Message::WindowUpdated { .. }
+            | Message::WindowClosed { .. }
+            | Message::FocusChanged { .. } => steps.push(serde_json::json!({
+                "at_ms": started.elapsed().as_millis() as u64,
+                "message": msg,
+            })),
+            _ => {}
+        }
 
         if msg == Message::SnapshotComplete {
             for cmd in [
@@ -188,6 +205,24 @@ fn main() -> ExitCode {
                 break;
             }
         }
+    }
+    if let Some(path) = &args.record {
+        let name = std::path::Path::new(path)
+            .file_stem()
+            .map_or("recorded".into(), |s| s.to_string_lossy().into_owned());
+        let scenario = serde_json::json!({
+            "name": name,
+            "description": "Recorded by mosaic-fake-client --record",
+            "loop": false,
+            "canvas": canvas,
+            "steps": steps,
+        });
+        let text = serde_json::to_string_pretty(&scenario).expect("scenario serializes");
+        if let Err(e) = std::fs::write(path, text + "\n") {
+            eprintln!("error: cannot write {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+        eprintln!("recorded {} steps to {path}", steps.len());
     }
     if saw_error {
         ExitCode::from(3)
