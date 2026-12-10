@@ -45,6 +45,9 @@ public struct MoveProbe {
         if x >= old.x && x < old.x + Int(old.width) && y >= old.y && y < old.y + Int(old.height) {
             return nil // overlapping move: the old window already covers the probe point
         }
+        if recent.count == Self.history, recent.allSatisfy({ Self.showsPage($0, x, y) }) {
+            return nil // page-coloured before the move too (a white web page behind): can't tell
+        }
         if let early = recent.first(where: { Self.showsPage($0, x, y) }) {
             return Result(id: id, rectAt: t, videoAt: early.at, staleFrames: 0)
         }

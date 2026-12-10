@@ -194,6 +194,14 @@ final class MoveProbeTests: XCTestCase {
         XCTAssertLessThan(r!.lag, 0)
     }
 
+    func testPageColouredBackgroundIsSkipped() {
+        var probe = MoveProbe()
+        let whiteAtB = Rect(x: 900, y: 700, width: 600, height: 500) // e.g. a white web page behind b
+        for i in 0..<MoveProbe.history { _ = probe.frame(frame(at: Double(i) * 0.05, page: whiteAtB)) }
+        XCTAssertNil(probe.moved(7, from: a, to: b, at: 0.2), "white before the move: not this window")
+        XCTAssertEqual(probe.frame(frame(at: 0.22, page: whiteAtB)), [], "and not measured later either")
+    }
+
     func testOverlappingMoveIsSkipped() {
         var probe = MoveProbe()
         let near = Rect(x: 100, y: 50, width: 400, height: 300)
