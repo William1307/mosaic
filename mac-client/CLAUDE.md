@@ -3,7 +3,7 @@
 ```bash
 swift build
 swift test                                   # MosaicCore tests incl. protocol fixtures
-swift run MosaicClient --host 127.0.0.1 --dump-state /tmp/mosaic-state.json --exit-after 15
+swift run MosaicClient --host 127.0.0.1 --identity ../protocol/test-identity --dump-state /tmp/mosaic-state.json --exit-after 15
 ```
 
 Typical loop without Windows: start `cargo run -p mosaic-fake-host -- --speed 2` in `host/`,

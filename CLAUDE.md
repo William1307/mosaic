@@ -30,7 +30,7 @@ Current milestone and its "done when" criteria: `docs/MILESTONES.md`.
 
 cd host && cargo run -p mosaic-fake-host                 # scripted host on 127.0.0.1:48100
 cd host && cargo run -p mosaic-fake-client -- --once     # print a host's current windows and exit
-cd mac-client && swift run MosaicClient --dump-state /tmp/mosaic-state.json
+cd mac-client && swift run MosaicClient --identity ../protocol/test-identity --dump-state /tmp/mosaic-state.json
 
 ./tools/win.sh build|test|run|stop|logs|state   # do things on the Windows box over SSH
 ./tools/snap.sh NAME             # Mac screenshot + client state dump into .snapshots/NAME.*

@@ -5,7 +5,7 @@ import MosaicStream
 
 /// Command-line options, so agents can drive the app without clicking.
 ///
-///   swift run MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]
+///   swift run MosaicClient [--host ADDR[:PORT]] [--identity DIR | --plain] [--scale N] [--dump-state PATH] [--exit-after SECS]
 ///   swift run MosaicClient --pair APOLLO_HOST [--pin NNNN]
 ///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--app NAME] [--save-frame PNG] [--probe-moves]
 struct Options {
@@ -16,6 +16,11 @@ struct Options {
     /// Write registry + NSWindow frames as JSON here after every change (see StateDump).
     var dumpStatePath: String?
     var exitAfter: Double?
+    /// Pairing identity and pinned hosts (client.crt, client.key, uniqueid, hosts.json); for the side
+    /// channel's TLS and for --stream. `protocol/test-identity` matches `mosaic-fake-host`.
+    var identityDir = ClientIdentity.defaultDirectory
+    /// Plain TCP side channel, for `mosaic-fake-host --plain` on this Mac.
+    var plain = false
     /// Pair with Apollo on this host and exit (PairCommand).
     var pairHost: String?
     var pin: String?
@@ -53,6 +58,11 @@ struct Options {
             case "--dump-state":
                 guard let v = it.next() else { fail("--dump-state needs a path") }
                 o.dumpStatePath = v
+            case "--identity":
+                guard let v = it.next() else { fail("--identity needs a folder") }
+                o.identityDir = URL(fileURLWithPath: v, isDirectory: true)
+            case "--plain":
+                o.plain = true
             case "--exit-after":
                 guard let v = it.next(), let s = Double(v), s > 0 else { fail("--exit-after needs seconds > 0") }
                 o.exitAfter = s
@@ -87,7 +97,7 @@ struct Options {
                 guard let v = it.next() else { fail("--save-frame needs a path") }
                 o.saveFramePath = v
             case "-h", "--help":
-                print("usage: MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]")
+                print("usage: MosaicClient [--host ADDR[:PORT]] [--identity DIR | --plain] [--scale N] [--dump-state PATH] [--exit-after SECS]")
                 print("       MosaicClient --pair APOLLO_HOST [--pin NNNN]")
                 print("       MosaicClient --status APOLLO_HOST")
                 print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--app NAME] [--save-frame PNG] [--probe-moves]")
@@ -95,6 +105,9 @@ struct Options {
             default:
                 fail("unknown argument \(flag)")
             }
+        }
+        if o.plain && !["127.0.0.1", "localhost", "::1"].contains(o.host) {
+            fail("--plain only for a host on this Mac: it has no authentication")
         }
         return o
     }
@@ -145,7 +158,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mosaicLog("no Metal device or video decoder")
             exit(1)
         }
-        let connection = HostConnection(host: options.host, port: options.port)
+        var sideTLS: HostConnection.TLS?
+        if !options.plain {
+            guard let pinned = PairedHosts.load(in: options.identityDir)[options.host],
+                  let der = ApolloHTTP.der(fromPEM: pinned.serverCertPem) else {
+                mosaicLog("not paired with \(options.host): run MosaicClient --pair \(options.host), or pass --plain for mosaic-fake-host --plain")
+                exit(2)
+            }
+            do {
+                sideTLS = HostConnection.TLS(identity: try ClientIdentity.loadOrCreate(in: options.identityDir).secIdentity,
+                                             pinnedServerDER: der)
+            } catch {
+                mosaicLog(describe(error))
+                exit(2)
+            }
+        }
+        let connection = HostConnection(host: options.host, port: options.port, tls: sideTLS)
         let manager = WindowManager(mapping: CanvasMapping(pixelsPerPoint: scale), renderer: renderer) { [weak connection] message in
             connection?.send(message)
         }
@@ -162,12 +190,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.decoder = decoder
         self.renderer = renderer
         if let host = options.streamHost {
-            guard let paired = PairedHosts.load()[host] else {
+            guard let paired = PairedHosts.load(in: options.identityDir)[host] else {
                 mosaicLog("not paired with \(host): run MosaicClient --pair \(host) first")
                 exit(2)
             }
             do {
-                apollo = (paired, try ClientIdentity.loadOrCreate())
+                apollo = (paired, try ClientIdentity.loadOrCreate(in: options.identityDir))
             } catch {
                 mosaicLog(describe(error))
                 exit(2)

@@ -29,7 +29,7 @@ public struct ApolloHTTP {
         return try await session.data(from: url).0
     }
 
-    static func der(fromPEM pem: String) -> Data? {
+    public static func der(fromPEM pem: String) -> Data? {
         let base64 = pem.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("-----") }

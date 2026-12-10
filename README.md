@@ -58,7 +58,7 @@ Try it on the Mac alone, with a scripted fake host and synthetic video:
 ```bash
 ./tools/bootstrap.sh                                   # submodules, toolchains, openssl@3
 cd host && cargo run -p mosaic-fake-host -- --speed 2  # terminal 1: a scripted "Windows"
-cd mac-client && swift run MosaicClient                # terminal 2: windows follow the script
+cd mac-client && swift run MosaicClient --identity ../protocol/test-identity  # terminal 2: windows follow the script
 ```
 
 With a Windows PC ([docs/windows-setup.md](docs/windows-setup.md) once, then `./tools/win.sh run`
