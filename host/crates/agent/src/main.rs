@@ -3,6 +3,7 @@
 //!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]
 //!                [--vibepollo-config DIR]
 //!   mosaic-agent --stop
+//!   mosaic-agent --register-app | --unregister-app [--vibepollo-config DIR]
 //!
 //!   --poll-ms N  safety-net poll interval; WinEvent hooks deliver changes sooner (default 1000)
 //!   --layout     move windows on the canvas so none overlap (off while the canvas is the real
@@ -13,6 +14,10 @@
 //!                (ADR-0008). Reading the key needs the user's admin token ("elevated": true).
 //!   --stop       stop the running agent(s) and exit 0, also when none runs (Vibepollo's
 //!                prep-cmd, ADR-0007: `do` and `undo` run `--stop`, `detached` starts the agent)
+//!   --register-app    add (or update) the "Mosaic" app for this exe in Vibepollo's apps.json,
+//!                waiting up to 30 s for Vibepollo to create it; restart ApolloService after
+//!                (the installer does, ADR-0009). `--unregister-app` removes it.
+//!   --log PATH   default %LOCALAPPDATA%\Mosaic\agent.log
 //!
 //! IMPORTANT: it must run in the logged-in user's interactive session. Started from an SSH
 //! shell it lives in a different session and sees no user windows at all. Use the
@@ -49,8 +54,9 @@ fn main() -> ExitCode {
     let mut log_path: Option<PathBuf> = None;
     let mut poll_ms: u64 = 1000;
     let mut layout = false;
-    // shortcut: Vibepollo's default paths; `pkey`, `cert` and `file_state` overrides in
-    // sunshine.conf are not read. Read them if an install ever moves these files.
+    let mut app_edit: Option<bool> = None; // Some(true): --register-app, Some(false): --unregister-app
+                                           // shortcut: Vibepollo's default paths; `pkey`, `cert` and `file_state` overrides in
+                                           // sunshine.conf are not read. Read them if an install ever moves these files.
     let mut vibepollo = PathBuf::from(r"C:\Program Files\Apollo\config");
     let mut name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows-host".into());
 
@@ -62,6 +68,10 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::FAILURE, // a non-zero exit in `do` aborts the launch: no agent could bind
             };
         }
+        if flag == "--register-app" || flag == "--unregister-app" {
+            app_edit = Some(flag == "--register-app");
+            continue;
+        }
         if flag == "--layout" {
             layout = true;
             continue;
@@ -72,7 +82,7 @@ fn main() -> ExitCode {
             None
         }) else {
             eprintln!(
-                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout] [--vibepollo-config DIR] | --stop"
+                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout] [--vibepollo-config DIR] | --stop | --register-app | --unregister-app"
             );
             return ExitCode::from(2);
         };
@@ -95,9 +105,48 @@ fn main() -> ExitCode {
         }
     }
 
+    let log_path = log_path.or_else(|| {
+        let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Mosaic");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir.join("agent.log"))
+    });
     if let Err(e) = log::init(log_path.as_deref()) {
         eprintln!("cannot open log file: {e}");
         return ExitCode::FAILURE;
+    }
+
+    if let Some(register) = app_edit {
+        use mosaic_hostcore::vibepollo_app::{register as add, unregister, update_file};
+        let result = if register {
+            std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| {
+                    let exe = exe.to_string_lossy().into_owned();
+                    update_file(&vibepollo, Duration::from_secs(30), |s| add(s, &exe))
+                })
+        } else if vibepollo.join("apps.json").exists() {
+            update_file(&vibepollo, Duration::ZERO, unregister)
+        } else {
+            Ok(()) // nothing to remove
+        };
+        return match result {
+            Ok(()) => {
+                hlog!(
+                    "{} the Mosaic app in {}",
+                    if register {
+                        "registered"
+                    } else {
+                        "unregistered"
+                    },
+                    vibepollo.display()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                hlog!("cannot update Vibepollo's apps: {e}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
     let source = win::Win32Source::new();

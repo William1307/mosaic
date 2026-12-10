@@ -14,6 +14,7 @@ pub mod server;
 pub mod source;
 pub mod tls;
 pub mod tracker;
+pub mod vibepollo_app;
 
 pub use server::{spawn, ServerConfig, ServerHandle};
 pub use source::{MemorySource, Snapshot, WindowSource};
