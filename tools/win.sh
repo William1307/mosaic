@@ -9,7 +9,10 @@
 #   ./tools/win.sh stop     stop the agent
 #   ./tools/win.sh logs [N] last N lines of the agent log (default 50)
 #   ./tools/win.sh state    snapshot of the agent's windows, via fake-client from this machine
+#   ./tools/win.sh client ARGS...        fake-client against the agent, e.g. --focus ID --for 3
 #   ./tools/win.sh shell "<powershell>"   run any PowerShell command in the repo checkout
+#   ./tools/win.sh open EXE [ARGS]       start a program on the desktop (e.g. notepad.exe, explorer.exe ms-settings:)
+#        scripts: open conhost.exe "--headless powershell.exe -Command ..."  (no window, so it doesn't steal focus)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/tools/win.env"
@@ -55,7 +58,13 @@ case "$cmd" in
     ;;
   stop) wps "Stop-Process -Name mosaic-agent -ErrorAction SilentlyContinue; 'stopped'" ;;
   logs) wps "Get-Content \$env:USERPROFILE\\mosaic-agent.log -Tail ${1:-50}" ;;
-  state) cd "$ROOT/host" && cargo run -q -p mosaic-fake-client -- --host "${WIN_ADDR:-${WIN_HOST#*@}}:$WIN_PORT" --once ;;
+  state) "$0" client --once ;;
+  client) cd "$ROOT/host" && cargo run -q -p mosaic-fake-client -- --host "${WIN_ADDR:-${WIN_HOST#*@}}:$WIN_PORT" "$@" ;;
+  open)
+    # Start-Process from SSH would land in the SSH session, invisible; a one-off task runs it on the desktop.
+    q="'"; args="${2:-}"; args="${args//$q/$q$q}"  # PowerShell escapes ' by doubling it
+    wps "\$ErrorActionPreference = 'Stop'; \$a = New-ScheduledTaskAction -Execute '${1:?usage: win.sh open EXE [ARGS]}'$( [[ -n "$args" ]] && printf " -Argument '%s'" "$args" ); Register-ScheduledTask -TaskName MosaicOpen -Action \$a -Principal (New-ScheduledTaskPrincipal -UserId \$env:USERNAME -LogonType Interactive) -Settings (New-ScheduledTaskSettingsSet -MultipleInstances Parallel -ExecutionTimeLimit 0) -Force | Out-Null; Start-ScheduledTask -TaskName MosaicOpen; 'opened $1'"
+    ;;
   shell) wps "${1:?usage: win.sh shell '<powershell>'}" ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
