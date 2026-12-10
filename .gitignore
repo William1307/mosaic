@@ -9,3 +9,15 @@ tools/win.env
 .snapshots/
 .claude/settings.local.json
 .DS_Store
+# Secrets: never commit, and never pushed to the Windows box by tools/win.sh sync
+.env
+.env.*
+*.env
+!*.env.example
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*

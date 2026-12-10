@@ -38,12 +38,16 @@ sync() {
   if [[ -n "$(git status --porcelain)" ]]; then
     # Snapshot the working tree (new files too, minus .gitignore) into a dangling commit through
     # a throwaway index; the real index and working tree are untouched.
-    local idx tree
+    # New files go to the box too: list them so nothing is pushed silently. Secrets belong in
+    # .gitignore.
+    local tree new  # idx stays global: the EXIT trap reads it after sync returns
+    new="$(git ls-files --others --exclude-standard)"
+    [[ -z "$new" ]] || printf 'sync: including new file %s\n' $new
     idx="$(mktemp)"
+    trap 'rm -f "$idx"' EXIT
     cp "$(git rev-parse --git-path index)" "$idx"
     GIT_INDEX_FILE="$idx" git add -A
     tree="$(GIT_INDEX_FILE="$idx" git write-tree)"
-    rm -f "$idx"
     rev="$(git commit-tree "$tree" -p HEAD -m "win.sh sync")"
   else
     rev="$(git rev-parse HEAD)"
