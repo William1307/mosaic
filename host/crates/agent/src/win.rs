@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameW,
     GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, CHILDID_SELF,
+    IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, CHILDID_SELF,
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
     EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GWL_STYLE,
@@ -232,6 +232,11 @@ impl WindowSource for Win32Source {
     fn move_window(&mut self, id: u64, rect: Rect) -> Result<(), String> {
         let hwnd = Self::valid(id)?;
         unsafe {
+            // Moving a maximized window leaves it maximized in the wrong place. Refusing makes the
+            // arranger give up on it after a few tries, like any app that won't move.
+            if IsZoomed(hwnd).as_bool() {
+                return Err(format!("window {id} is maximized"));
+            }
             // Our rects are the visible frame; SetWindowPos wants the full window rect, which
             // includes the invisible resize border. Shift that by how far the visible frame moves.
             let vis = visible_bounds(hwnd).ok_or(format!("no bounds for {id}"))?;
