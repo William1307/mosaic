@@ -1,4 +1,4 @@
-# Mosaic window-sync protocol — v1
+# Mosaic window-sync protocol — v2
 
 The side channel between the **host agent** (Windows) and the **Mac client**.
 Video, audio and input do NOT go here: they use the normal Moonlight/Apollo stream.
@@ -6,7 +6,17 @@ This channel only says *which windows exist, where they are on the canvas, and w
 
 ## Transport
 
-- Plain TCP, default port **48100** (Apollo/Sunshine use 47984–48010).
+- **TLS 1.3** over TCP, default port **48100** (Apollo/Sunshine use 47984–48010). Nothing is sent
+  before the handshake completes. Why and how: `docs/adr/0008-side-channel-tls-with-pairing-certs.md`.
+  - **Host certificate:** the host presents Vibepollo's server certificate, which the client pinned when
+    it paired. The client accepts only a leaf certificate byte-equal to that pinned one: no CA chain
+    and no hostname check.
+  - **Client certificate:** required. The client presents its Moonlight pairing certificate. The host
+    accepts only a certificate byte-equal (DER) to the `cert` of an `enabled` entry in Vibepollo's paired
+    clients. When the host was started for a session (`APOLLO_CLIENT_UUID` set), that entry must also be
+    the one whose `uuid` is `APOLLO_CLIENT_UUID`. Any other certificate fails the handshake.
+  - Development tools (fake host, client) may speak plain TCP with an explicit `--plain` flag, on
+    loopback only. The real agent never does.
 - **NDJSON**: one JSON object per line, UTF-8, terminated by `\n`. No line may contain a raw newline.
 - Every message has a `"type"` field. Field names are `snake_case`.
 - Unknown `type` values must be logged and ignored, never fatal (forward compatibility).
@@ -39,7 +49,7 @@ All coordinates are **physical pixels on the host canvas** (the virtual display)
 
 | type | fields | notes |
 |---|---|---|
-| `hello` | `protocol` (int), `role` (`"host"`/`"client"`), `name` (string), `canvas` (Size, host only, optional) | `protocol` must equal 1 |
+| `hello` | `protocol` (int), `role` (`"host"`/`"client"`), `name` (string), `canvas` (Size, host only, optional) | `protocol` must equal 2 |
 | `error` | `message` (string) | informational; the sender may close afterwards |
 
 ### Host → client
@@ -85,4 +95,5 @@ Window = {
 
 ## Changelog
 
+- **v2** — TLS 1.3 with pairing certificates on both sides (Transport). Messages unchanged.
 - **v1** — initial: hello, error, window_opened/updated/closed, focus_changed, snapshot_complete, focus_window, close_window.

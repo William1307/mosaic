@@ -3,7 +3,7 @@ import Foundation
 // Swift mirror of protocol/PROTOCOL.md. If you change anything here, change the spec,
 // the fixtures and host/crates/proto in the same commit. FixtureTests decodes every fixture.
 
-public let protocolVersion = 1
+public let protocolVersion = 2
 public let defaultPort: UInt16 = 48100
 
 public struct Size: Codable, Equatable, Sendable {
@@ -112,7 +112,7 @@ public enum Message: Equatable, Sendable {
     /// A `type` this build doesn't know. Log and ignore (forward compatibility).
     case unknown(String)
 
-    /// Every `type` in protocol v1. Each has a fixture in protocol/fixtures/<type>.json.
+    /// Every `type` in the protocol. Each has a fixture in protocol/fixtures/<type>.json.
     public static let allTypes = [
         "hello", "error", "window_opened", "window_updated", "window_closed",
         "focus_changed", "snapshot_complete", "focus_window", "close_window",

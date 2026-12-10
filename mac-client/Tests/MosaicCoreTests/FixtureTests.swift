@@ -47,7 +47,7 @@ final class FixtureTests: XCTestCase {
 
     func testClientHelloOmitsCanvasAndUsesProtocolKey() throws {
         let line = String(decoding: try WireCodec.encode(.hello(Hello(role: .client, name: "mac"))), as: UTF8.self)
-        XCTAssertTrue(line.contains("\"protocol\":1"), line)
+        XCTAssertTrue(line.contains("\"protocol\":\(protocolVersion)"), line)
         XCTAssertFalse(line.contains("canvas"), line)
     }
 

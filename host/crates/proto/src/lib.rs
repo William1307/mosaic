@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, Write};
 
 /// Protocol version carried in `hello`. Bump on breaking changes only.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Default TCP port of the side channel.
 pub const DEFAULT_PORT: u16 = 48100;
@@ -103,7 +103,7 @@ impl Message {
     }
 }
 
-/// Every `type` value in protocol v1. Each must have a fixture in `protocol/fixtures/`.
+/// Every `type` value in the protocol. Each must have a fixture in `protocol/fixtures/`.
 pub const ALL_TYPES: &[&str] = &[
     "hello",
     "error",
