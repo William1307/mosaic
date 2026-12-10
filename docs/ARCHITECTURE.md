@@ -31,7 +31,9 @@ window is translated back to canvas coordinates and injected through the normal 
 | Virtual display driver, clipboard sync | **reuse**, configure for a fixed large canvas | Apollo + SudoVDA |
 | Input injection at absolute coordinates | **reuse** | Apollo |
 | Moonlight protocol client library | **reuse** as-is | vendor/moonlight-common-c |
-| Pairing, VideoToolbox decode, Opus/CoreAudio | **lift** from moonlight-ios (ObjC, callable from Swift) | vendor/moonlight-ios |
+| Pairing (state machine and crypto) | **reuse** | vendor/moonlight-common-c (ADR-0006) |
+| HEVC/H.264 decode into one Metal texture | **build**, moonlight-ios as reference | mac-client `VideoDecoder` (ADR-0006) |
+| Opus/CoreAudio | **lift** from moonlight-ios (not done yet) | vendor/moonlight-ios |
 | Mac→Windows key mapping tables | **copy + adapt** (Cmd↔Ctrl rules) | moonlight-qt |
 | Window agent (track, filter, lay out, focus) | **build** | host/crates/agent, hostcore |
 | Side-channel protocol | **build** | protocol/, host/crates/proto, MosaicCore |
@@ -52,10 +54,12 @@ window is translated back to canvas coordinates and injected through the normal 
 - ADR-0002: build on Apollo, not plain Sunshine.
 - ADR-0003: one full-canvas stream, cropped per window on the Mac (not one stream per window).
 - ADR-0004 (proposed): window chrome and who owns Mac-side position.
+- ADR-0005: WinEvent hooks wake the poll loop; layout and move policy live in hostcore.
+- ADR-0006: build moonlight-common-c into the Mac client, decode the canvas once, crop it per window.
 
 ## Known hard problems (tracked in MILESTONES)
 
 - Foreground-window restrictions on Windows (`SetForegroundWindow`) → M5.
 - Menus, tooltips, dropdowns are separate top-level windows; must appear above their owner → M6.
-- Canvas size vs encoder limits and bandwidth → layout packing in M3, measured in M4.
+- Canvas size vs encoder limits and bandwidth → layout packing in M3, measured in docs/perf.md.
 - DPI: agent is per-monitor DPI aware; Mac uses backingScaleFactor; one canvas pixel = one Mac pixel by default.

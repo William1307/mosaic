@@ -1,6 +1,6 @@
 # Stream performance (M4)
 
-Measured 2026-12-10 on the dev setup: Vibepollo on DESKTOP-OVVEDFH (wired LAN) → MacBook Pro
+Measured 2026-12-10 on the dev setup: Vibepollo on the Windows dev PC (wired LAN) → MacBook Pro
 (3456x2234 Retina), `MosaicClient --stream … --size WxH`, HEVC, 60 fps requested, 30 Mbit/s cap.
 Numbers come from the client's 5 s stats line: frames and bytes received, and Apollo's per-frame
 `frameHostProcessingLatency` (capture → send on the host, which includes the NVENC encode).

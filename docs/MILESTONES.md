@@ -40,7 +40,7 @@ Done when:
 - [x] Layout engine in `hostcore` (pure, tested): given window sizes and canvas size, place top-level windows so none overlap; owned windows stay near their owner
 - [x] Agent moves windows on the canvas per layout (`SetWindowPos`), without fighting apps that move themselves (rate-limit, tests for the policy)
 
-## M4 — Video: crop windows out of a real Apollo stream
+## M4 — Video: crop windows out of a real Apollo stream ✅
 
 Done when:
 - [x] ADR on how the Mac client embeds moonlight-common-c and moonlight-ios decode code
