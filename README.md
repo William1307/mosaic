@@ -74,7 +74,7 @@ Vibepollo. The installer isn't signed yet, so SmartScreen warns on first run.
 ```bash
 cd mac-client
 swift run MosaicClient --pair WINPC                    # type the printed PIN in Vibepollo's web UI
-swift run MosaicClient --host WINPC --stream WINPC --app Mosaic
+swift run MosaicClient --host WINPC --stream WINPC
 ```
 
 In Vibepollo's web UI (`https://WINPC:47990`), Client Management, give the Mac the "Launch" permission,
@@ -96,7 +96,7 @@ starts the agent):
 ```bash
 cd mac-client
 swift run MosaicClient --pair WINPC                    # type the printed PIN in Apollo's web UI
-swift run MosaicClient --host WINPC --stream WINPC     # stream; Ctrl-C ends the session cleanly
+swift run MosaicClient --host WINPC --stream WINPC --app Desktop  # the agent is already running; Ctrl-C ends the session
 ```
 
 `--size WxH` picks another canvas size, and `--probe-moves` logs how far window moves and video are

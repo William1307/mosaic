@@ -28,8 +28,8 @@ struct Options {
     var statusHost: String?
     /// Video from Apollo on this (paired) host instead of SyntheticVideo.
     var streamHost: String?
-    /// Apollo app to launch with --stream.
-    var app = "Desktop"
+    /// Apollo app to launch with --stream: the installer's app, which starts the agent (ADR-0007).
+    var app = "Mosaic"
     /// Virtual display size in pixels; default: the Mac main screen's (one canvas pixel per Mac pixel).
     var size: Size?
     var fps = 60
