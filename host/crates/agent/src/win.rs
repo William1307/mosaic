@@ -23,11 +23,12 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
-    GW_OWNER, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_RESTORE, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP,
+    BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow,
+    GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WM_CLOSE, WS_CAPTION,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Window classes that are part of the shell, never apps.
@@ -38,6 +39,10 @@ const IGNORED_CLASSES: &[&str] = &[
     "Shell_SecondaryTrayWnd",     // taskbar on other monitors
     "Windows.UI.Core.CoreWindow", // Start menu, search, notification center (cloaked when hidden)
 ];
+
+/// Store/UWP apps (Settings, Calculator…) live in a frame owned by ApplicationFrameHost.exe;
+/// the app's own process owns a child window of it.
+const UWP_FRAME_CLASS: &str = "ApplicationFrameWindow";
 
 /// Standard Win32 menu class: context menus and dropdown menus.
 const MENU_CLASS: &str = "#32768";
@@ -116,6 +121,9 @@ impl Win32Source {
 
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if class == UWP_FRAME_CLASS {
+                pid = uwp_app_pid(hwnd, pid);
+            }
 
             Some(Window {
                 id: hwnd_to_id(hwnd),
@@ -213,6 +221,29 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let handles = &mut *(lparam.0 as *mut Vec<HWND>);
     handles.push(hwnd);
     BOOL(1) // keep enumerating
+}
+
+/// Pid of the first child window not owned by the frame host; the frame's pid if none
+/// (e.g. while the app is still starting or suspended).
+unsafe fn uwp_app_pid(frame: HWND, frame_pid: u32) -> u32 {
+    let mut found = (frame_pid, frame_pid); // (frame pid, answer)
+    let _ = EnumChildWindows(
+        Some(frame),
+        Some(child_pid),
+        LPARAM(&mut found as *mut (u32, u32) as isize),
+    );
+    found.1
+}
+
+unsafe extern "system" fn child_pid(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let found = &mut *(lparam.0 as *mut (u32, u32));
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid != 0 && pid != found.0 {
+        found.1 = pid;
+        return BOOL(0); // stop
+    }
+    BOOL(1)
 }
 
 fn hwnd_to_id(h: HWND) -> u64 {
