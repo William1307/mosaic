@@ -3,6 +3,7 @@
 //! Threads instead of async on purpose: a handful of clients, low message rate, and code
 //! that any agent (or human) can follow without knowing an async runtime.
 
+use crate::arranger::{ArrangePolicy, Arranger};
 use crate::hlog;
 use crate::source::WindowSource;
 use crate::tracker::Tracker;
@@ -27,6 +28,8 @@ pub struct ServerConfig {
     /// Optional "something changed at this instant" signal (the agent's WinEvent hooks):
     /// the poll loop wakes on it at once instead of waiting for the next interval (ADR-0005).
     pub changes: Option<Receiver<Instant>>,
+    /// Move windows on the canvas so they don't overlap, under this policy. `None`: never move.
+    pub layout: Option<ArrangePolicy>,
 }
 
 pub struct ServerHandle {
@@ -61,12 +64,25 @@ pub fn spawn(
 
     {
         let (hub, source, interval) = (hub.clone(), source.clone(), config.poll_interval);
-        let changes = config.changes.take();
+        let (changes, canvas) = (config.changes.take(), config.canvas);
+        let mut arranger = config.layout.map(Arranger::new);
         thread::Builder::new().name("poll".into()).spawn(move || {
             let mut latency = Latency::new(Instant::now());
             loop {
                 let changed_at = wait_for_change(changes.as_ref(), interval);
-                let snap = source.lock().unwrap().snapshot();
+                let snap = {
+                    let mut src = source.lock().unwrap();
+                    let snap = src.snapshot();
+                    if let Some(a) = arranger.as_mut() {
+                        for (id, rect) in a.plan(canvas, &snap.windows, Instant::now()) {
+                            match src.move_window(id, rect) {
+                                Ok(()) => hlog!("layout: moved {id} to {},{}", rect.x, rect.y),
+                                Err(e) => hlog!("layout: move {id} failed: {e}"),
+                            }
+                        }
+                    }
+                    snap
+                };
                 let mut h = hub.lock().unwrap();
                 let events = h.tracker.update(snap);
                 for ev in &events {
@@ -312,6 +328,7 @@ mod tests {
             },
             poll_interval: Duration::from_millis(10),
             changes: None,
+            layout: None,
         }
     }
 
@@ -416,6 +433,44 @@ mod tests {
             t.elapsed() < Duration::from_secs(5),
             "waited for the poll interval"
         );
+    }
+
+    #[test]
+    fn layout_separates_overlapping_windows() {
+        let src = Arc::new(Mutex::new(MemorySource::new()));
+        for id in [1, 2] {
+            let mut w = win(id);
+            (w.rect.width, w.rect.height) = (500, 500);
+            src.lock()
+                .unwrap()
+                .apply(&Message::WindowOpened { window: w });
+        }
+        let cfg = ServerConfig {
+            layout: Some(ArrangePolicy {
+                settle: Duration::ZERO,
+                ..ArrangePolicy::default()
+            }),
+            ..config()
+        };
+        let addr = start_with(src.clone(), cfg);
+        let (_s, mut r) = connect(addr, PROTOCOL_VERSION);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let ws = src.lock().unwrap().snapshot().windows;
+            if !crate::layout::overlaps(ws[0].rect, ws[1].rect) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "still overlapping");
+            thread::sleep(Duration::from_millis(10));
+        }
+        // …and the client hears about it like any other move.
+        skip_snapshot(&mut r);
+        let moved = loop {
+            if let Message::WindowUpdated { window } = next(&mut r) {
+                break window;
+            }
+        };
+        assert_ne!((moved.rect.x, moved.rect.y), (0, 0));
     }
 
     #[test]

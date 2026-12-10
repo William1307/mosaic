@@ -26,9 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow,
     GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WM_CLOSE, WS_CAPTION,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
+    SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Window classes that are part of the shell, never apps.
@@ -217,6 +217,29 @@ impl WindowSource for Win32Source {
         let hwnd = Self::valid(id)?;
         unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }
             .map_err(|e| format!("WM_CLOSE to {id} failed: {e}"))
+    }
+
+    fn move_window(&mut self, id: u64, rect: Rect) -> Result<(), String> {
+        let hwnd = Self::valid(id)?;
+        unsafe {
+            // Our rects are the visible frame; SetWindowPos wants the full window rect, which
+            // includes the invisible resize border. Shift that by how far the visible frame moves.
+            let vis = visible_bounds(hwnd).ok_or(format!("no bounds for {id}"))?;
+            let mut full = RECT::default();
+            GetWindowRect(hwnd, &mut full).map_err(|e| format!("GetWindowRect {id}: {e}"))?;
+            let dx = rect.x + self.origin.0 - vis.left;
+            let dy = rect.y + self.origin.1 - vis.top;
+            SetWindowPos(
+                hwnd,
+                None,
+                full.left + dx,
+                full.top + dy,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+            .map_err(|e| format!("SetWindowPos {id}: {e}"))
+        }
     }
 }
 

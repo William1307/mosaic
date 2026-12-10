@@ -1,7 +1,7 @@
 //! Where window state comes from. The Windows agent implements [`WindowSource`] with
 //! Win32 calls; tests and the fake host use [`MemorySource`].
 
-use mosaic_proto::{Message, Window};
+use mosaic_proto::{Message, Rect, Window};
 use std::collections::BTreeMap;
 
 /// Everything the host knows at one instant.
@@ -20,6 +20,8 @@ pub trait WindowSource: Send {
     fn focus(&mut self, id: u64) -> Result<(), String>;
     /// Client asked to close `id` politely.
     fn close(&mut self, id: u64) -> Result<(), String>;
+    /// Layout wants `id` at `rect` (same coordinates as `Window::rect`). Size is not changed.
+    fn move_window(&mut self, id: u64, rect: Rect) -> Result<(), String>;
 }
 
 /// In-memory source driven by protocol messages. Used by the fake host (scenario replay)
@@ -93,5 +95,11 @@ impl WindowSource for MemorySource {
         } else {
             Err(format!("no window {id}"))
         }
+    }
+
+    fn move_window(&mut self, id: u64, rect: Rect) -> Result<(), String> {
+        let w = self.windows.get_mut(&id).ok_or(format!("no window {id}"))?;
+        (w.rect.x, w.rect.y) = (rect.x, rect.y);
+        Ok(())
     }
 }

@@ -1,6 +1,9 @@
 //! Mosaic host agent (Windows only).
 //!
-//!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME]
+//!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]
+//!
+//!   --layout     move windows on the canvas so none overlap (off while the canvas is the real
+//!                desktop; see ADR-0005)
 //!
 //! IMPORTANT: it must run in the logged-in user's interactive session. Started from an SSH
 //! shell it lives in a different session and sees no user windows at all. Use the
@@ -24,6 +27,7 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn main() -> ExitCode {
+    use mosaic_hostcore::arranger::ArrangePolicy;
     use mosaic_hostcore::{hlog, log, spawn, ServerConfig};
     use mosaic_proto::DEFAULT_PORT;
     use std::net::TcpListener;
@@ -34,17 +38,22 @@ fn main() -> ExitCode {
     let mut listen = format!("0.0.0.0:{DEFAULT_PORT}");
     let mut log_path: Option<PathBuf> = None;
     let mut poll_ms: u64 = 100;
+    let mut layout = false;
     let mut name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows-host".into());
 
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
+        if flag == "--layout" {
+            layout = true;
+            continue;
+        }
         let Some(val) = (if flag.starts_with("--") && flag != "--help" {
             it.next()
         } else {
             None
         }) else {
             eprintln!(
-                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME]"
+                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]"
             );
             return ExitCode::from(2);
         };
@@ -87,11 +96,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if layout {
+        hlog!("layout on: windows will be moved so none overlap");
+    }
     let cfg = ServerConfig {
         name,
         canvas,
         poll_interval: Duration::from_millis(poll_ms),
         changes: None,
+        layout: layout.then(ArrangePolicy::default),
     };
     if let Err(e) = spawn(listener, cfg, Arc::new(Mutex::new(source))) {
         hlog!("server failed to start: {e}");
