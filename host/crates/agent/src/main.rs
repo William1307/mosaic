@@ -6,6 +6,9 @@
 //! shell it lives in a different session and sees no user windows at all. Use the
 //! `MosaicAgent` scheduled task (docs/windows-setup.md) or `tools/win.sh run`.
 
+// No console window: it would show up in the window list (and on the Mac). Logs go to --log.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(windows)]
 mod win;
 
