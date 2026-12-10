@@ -480,3 +480,55 @@ fn process_name(pid: u32) -> Option<String> {
         Some(path.rsplit('\\').next().unwrap_or(&path).to_owned())
     }
 }
+
+/// Ends every other running copy of this exe and waits for each to exit, so the port is free
+/// when this returns. Returns how many were stopped. Used by `--stop` in Vibepollo's prep-cmd
+/// (ADR-0007), which can't run `taskkill`: a console command shows a window.
+pub fn stop_others() -> Result<usize, String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        PROCESS_TERMINATE,
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let me = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("no exe name")?
+        .to_lowercase();
+    let own = unsafe { GetCurrentProcessId() };
+    let snap =
+        unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.map_err(|e| e.to_string())?;
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut pids = Vec::new();
+    let mut more = unsafe { Process32FirstW(snap, &mut entry) }.is_ok();
+    while more {
+        let len = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
+        if entry.th32ProcessID != own
+            && String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase() == me
+        {
+            pids.push(entry.th32ProcessID);
+        }
+        more = unsafe { Process32NextW(snap, &mut entry) }.is_ok();
+    }
+    let _ = unsafe { CloseHandle(snap) };
+    for &pid in &pids {
+        let h = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }
+            .map_err(|e| format!("open {pid}: {e}"))?;
+        let res =
+            unsafe { TerminateProcess(h, 0) }.map(|_| unsafe { WaitForSingleObject(h, 5000) });
+        let _ = unsafe { CloseHandle(h) };
+        res.map_err(|e| format!("stop {pid}: {e}"))?;
+    }
+    Ok(pids.len())
+}

@@ -1,10 +1,13 @@
 //! Mosaic host agent (Windows only).
 //!
 //!   mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]
+//!   mosaic-agent --stop
 //!
 //!   --poll-ms N  safety-net poll interval; WinEvent hooks deliver changes sooner (default 1000)
 //!   --layout     move windows on the canvas so none overlap (off while the canvas is the real
 //!                desktop; see ADR-0005)
+//!   --stop       stop the running agent(s) and exit 0, also when none runs (Vibepollo's
+//!                prep-cmd, ADR-0007: `do` and `undo` run `--stop`, `detached` starts the agent)
 //!
 //! IMPORTANT: it must run in the logged-in user's interactive session. Started from an SSH
 //! shell it lives in a different session and sees no user windows at all. Use the
@@ -45,6 +48,12 @@ fn main() -> ExitCode {
 
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
+        if flag == "--stop" {
+            return match win::stop_others() {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE, // a non-zero exit in `do` aborts the launch: no agent could bind
+            };
+        }
         if flag == "--layout" {
             layout = true;
             continue;
@@ -55,7 +64,7 @@ fn main() -> ExitCode {
             None
         }) else {
             eprintln!(
-                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout]"
+                "usage: mosaic-agent [--listen ADDR] [--log PATH] [--poll-ms N] [--name NAME] [--layout] | --stop"
             );
             return ExitCode::from(2);
         };
