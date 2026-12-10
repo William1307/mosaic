@@ -24,9 +24,13 @@ final class HostConnection {
             switch state {
             case .ready:
                 self.onStatus?("connected")
+                self.receive() // here, not in start(): a refused attempt ends the pending receive
                 self.send(.hello(Hello(role: .client, name: Host.current().localizedName ?? "mac")))
             case .waiting(let error):
-                self.onStatus?("waiting: \(error.localizedDescription)")
+                // Refused until the agent listens (Vibepollo starts it with the session, ADR-0007);
+                // NWConnection itself only retries on network changes.
+                self.onStatus?("waiting: \(error.localizedDescription); retrying in 1 s")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.connection.restart() }
             case .failed(let error):
                 self.onStatus?("failed: \(error.localizedDescription)")
             case .cancelled:
@@ -36,7 +40,6 @@ final class HostConnection {
             }
         }
         connection.start(queue: .main)
-        receive()
     }
 
     func send(_ message: Message) {

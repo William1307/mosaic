@@ -187,8 +187,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.windows = manager
         if options.probeMoves { manager.probe = MoveProbe() }
 
-        mosaicLog("connecting to \(options.host):\(options.port), \(scale) px/pt")
-        connection.start()
+        if apollo != nil, let screen = NSScreen.main {
+            // The virtual display gets the Mac screen's size: one canvas pixel = one Mac pixel.
+            // The agent reports rects on that display once Vibepollo has made it the only one.
+            let points = Vec2(x: screen.frame.width, y: screen.frame.height)
+            let size = options.size ?? manager.mapping.canvasSize(ofPoints: points)
+            renderer.streamCanvas = size
+            startStream(canvas: size) // connects to the agent once launched
+        } else {
+            connectToAgent()
+        }
 
         if let secs = options.exitAfter {
             DispatchQueue.main.asyncAfter(deadline: .now() + secs) {
@@ -201,24 +209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Video comes from Apollo with --stream, else from SyntheticVideo, repainted on every change.
     private func updateSyntheticVideo(_ manager: WindowManager) {
         guard let canvas = manager.registry.host?.canvas, let decoder else { return }
-        if apollo != nil {
-            if !streamRequested, let screen = NSScreen.main {
-                // The virtual display gets the Mac screen's size: one canvas pixel = one Mac pixel.
-                // The agent reports rects on that display once Vibepollo has made it the only one.
-                let points = Vec2(x: screen.frame.width, y: screen.frame.height)
-                let size = options.size ?? manager.mapping.canvasSize(ofPoints: points)
-                renderer?.streamCanvas = size
-                startStream(canvas: size)
-            }
-            return
-        }
+        if apollo != nil { return }
         if synthetic == nil {
             synthetic = SyntheticVideo(canvas: canvas) { frame in _ = decoder.decode(frame) }
         }
         synthetic?.render(manager.registry.orderedWindows)
     }
 
-    /// Launch Apollo on a virtual display of `canvas` pixels, then connect (ADR-0006).
+    private func connectToAgent() {
+        mosaicLog("connecting to \(options.host):\(options.port)")
+        connection?.start()
+    }
+
+    /// Launch Apollo on a virtual display of `canvas` pixels, then connect (ADR-0006). The side
+    /// channel connects after /launch: the launch's prep-cmd stops any old agent and starts ours.
     private func startStream(canvas: Size) {
         guard let (host, identity) = apollo, let decoder else { return }
         streamRequested = true
@@ -231,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 launched = true // before the request: a quit mid-launch must still /cancel
                 let started = try await Apollo.launch(host, identity: identity, appName: appName, width: canvas.width, height: canvas.height,
                                                       fps: fps, log: mosaicLog)
+                connectToAgent()
                 try await Task.detached {
                     try connection.start(address: host.address, launched: started, width: canvas.width,
                                          height: canvas.height, fps: fps, bitrateKbps: bitrate)
