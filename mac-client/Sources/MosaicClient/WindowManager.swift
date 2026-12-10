@@ -89,6 +89,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private func close(_ id: UInt64) {
         guard let window = nsWindows.removeValue(forKey: id) else { return }
         window.delegate = nil
+        // Keep owned windows on screen until the host closes them too.
+        for child in window.childWindows ?? [] { window.removeChildWindow(child) }
         window.parent?.removeChildWindow(window)
         window.orderOut(nil)
         mosaicLog("close \(id)")
