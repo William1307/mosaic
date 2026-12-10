@@ -11,21 +11,26 @@ public struct LaunchedStream {
 }
 
 extension Apollo {
-    /// Starts (or resumes) Apollo's "Desktop" app on a virtual display of width x height (the canvas,
+    /// Starts (or resumes) Apollo's app named `appName` on a virtual display of width x height (the canvas,
     /// ADR-0006). Adds a display to the Windows desktop until `cancel`.
-    public static func launch(_ host: PairedHost, identity: ClientIdentity, width: Int, height: Int, fps: Int,
-                              log: (String) -> Void = { _ in }) async throws -> LaunchedStream {
+    public static func launch(_ host: PairedHost, identity: ClientIdentity, appName: String = "Desktop",
+                              width: Int, height: Int, fps: Int, log: (String) -> Void = { _ in }) async throws -> LaunchedStream {
         let info = try await serverInfo(host, identity: identity)
         guard info["PairStatus"] == "1" else {
             throw MosaicStreamError("\(host.address) doesn't accept this Mac (status \(info.statusCode) \(info.statusMessage)); pair again")
         }
         let apps = try await self.apps(host, identity: identity)
-        guard let app = apps.first(where: { $0.values["AppTitle"] == "Desktop" }) ?? apps.first, let appID = app.values["ID"] else {
-            throw MosaicStreamError("Apollo has no apps to launch")
+        guard let app = apps.first(where: { $0.values["AppTitle"] == appName }), let appID = app.values["ID"] else {
+            let titles = apps.compactMap { $0.values["AppTitle"] }.joined(separator: ", ")
+            throw MosaicStreamError("Apollo has no app named \(appName) (it has: \(titles))")
         }
         let riKey = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
         let riKeyID = Int32.random(in: Int32.min...Int32.max)
-        let resume = (info["currentgame"] ?? "0") != "0"
+        let current = info["currentgame"] ?? "0", resume = current != "0"
+        // /resume continues whatever runs, so another app's prep-cmd would stand in for ours.
+        guard !resume || current == appID else {
+            throw MosaicStreamError("another Apollo app (id \(current)) is running; quit it first")
+        }
         var query = [
             "appid=\(appID)", "mode=\(width)x\(height)x\(fps)", "additionalStates=1", "sops=0",
             "rikey=\(riKey.map { String(format: "%02x", $0) }.joined())", "rikeyid=\(riKeyID)",

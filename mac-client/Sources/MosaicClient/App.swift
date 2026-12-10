@@ -7,7 +7,7 @@ import MosaicStream
 ///
 ///   swift run MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]
 ///   swift run MosaicClient --pair APOLLO_HOST [--pin NNNN]
-///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG] [--probe-moves]
+///   swift run MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--app NAME] [--save-frame PNG] [--probe-moves]
 struct Options {
     var host = "127.0.0.1"
     var port = defaultPort
@@ -23,6 +23,8 @@ struct Options {
     var statusHost: String?
     /// Video from Apollo on this (paired) host instead of SyntheticVideo.
     var streamHost: String?
+    /// Apollo app to launch with --stream.
+    var app = "Desktop"
     /// Virtual display size in pixels; default: the Mac main screen's (one canvas pixel per Mac pixel).
     var size: Size?
     var fps = 60
@@ -66,6 +68,9 @@ struct Options {
             case "--stream":
                 guard let v = it.next() else { fail("--stream needs a host") }
                 o.streamHost = v
+            case "--app":
+                guard let v = it.next(), !v.isEmpty else { fail("--app needs an app name") }
+                o.app = v
             case "--size":
                 let parts = it.next()?.split(separator: "x").compactMap { Int($0) } ?? []
                 guard parts.count == 2, parts.allSatisfy({ (64...8192).contains($0) }) else { fail("--size needs WxH, e.g. 1920x1080") }
@@ -85,7 +90,7 @@ struct Options {
                 print("usage: MosaicClient [--host ADDR[:PORT]] [--scale N] [--dump-state PATH] [--exit-after SECS]")
                 print("       MosaicClient --pair APOLLO_HOST [--pin NNNN]")
                 print("       MosaicClient --status APOLLO_HOST")
-                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--save-frame PNG] [--probe-moves]")
+                print("       MosaicClient --host AGENT --stream APOLLO_HOST [--size WxH] [--fps N] [--bitrate KBPS] [--app NAME] [--save-frame PNG] [--probe-moves]")
                 exit(0)
             default:
                 fail("unknown argument \(flag)")
@@ -217,14 +222,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startStream(canvas: Size) {
         guard let (host, identity) = apollo, let decoder else { return }
         streamRequested = true
-        let fps = options.fps, bitrate = options.bitrateKbps
+        let fps = options.fps, bitrate = options.bitrateKbps, appName = options.app
         let connection = StreamConnection(onFrame: { decoder.decode($0) }, log: mosaicLog)
         connection.onTerminated = { _ in DispatchQueue.main.async { mosaicLog("stream ended; Mac windows keep the last frame") } }
         stream = connection
         Task {
             do {
                 launched = true // before the request: a quit mid-launch must still /cancel
-                let started = try await Apollo.launch(host, identity: identity, width: canvas.width, height: canvas.height,
+                let started = try await Apollo.launch(host, identity: identity, appName: appName, width: canvas.width, height: canvas.height,
                                                       fps: fps, log: mosaicLog)
                 try await Task.detached {
                     try connection.start(address: host.address, launched: started, width: canvas.width,
