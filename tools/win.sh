@@ -5,6 +5,7 @@
 #   ./tools/win.sh sync     push the current HEAD (plus uncommitted and new files, as a temp commit) to the box
 #   ./tools/win.sh build    sync + cargo build -p mosaic-agent
 #   ./tools/win.sh test     sync + cargo test --workspace (on Windows)
+#   ./tools/win.sh installer  sync + build installer/out/MosaicHostSetup-*.exe (needs Inno Setup 6, ADR-0009)
 #   ./tools/win.sh run      build + (re)start the agent in the interactive session (scheduled task)
 #   ./tools/win.sh stop     stop the agent
 #   ./tools/win.sh logs [N] last N lines of the agent log (default 50)
@@ -67,6 +68,7 @@ case "$cmd" in
     sleep 2
     wps "Get-Process mosaic-agent | Select-Object Id,StartTime | Format-Table -HideTableHeaders; Get-Content \$env:USERPROFILE\\mosaic-agent.log -Tail 5"
     ;;
+  installer) sync; wps "pwsh -NoProfile -File installer\\build.ps1$OK" ;;
   stop) wps "Stop-Process -Name mosaic-agent -ErrorAction SilentlyContinue; 'stopped'" ;;
   logs) wps "Get-Content \$env:USERPROFILE\\mosaic-agent.log -Tail ${1:-50}" ;;
   state) "$0" client --once ;;

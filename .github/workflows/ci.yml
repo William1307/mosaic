@@ -36,6 +36,13 @@ jobs:
       - run: cargo clippy -p mosaic-agent -- -D warnings
       - run: cargo build -p mosaic-agent
       - run: cargo test --workspace
+      # Inno Setup 6 is on the windows-latest image (ADR-0009).
+      - run: pwsh -NoProfile -File installer/build.ps1
+        working-directory: .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MosaicHostSetup
+          path: installer/out/MosaicHostSetup-*.exe
 
   mac-client:
     name: mac-client (macOS)
