@@ -179,10 +179,12 @@ final class MoveProbeTests: XCTestCase {
         XCTAssertEqual(probe.frame(frame(at: 0.0, page: a)), [])
         XCTAssertNil(probe.moved(7, from: a, to: b, at: 0.010))
         XCTAssertEqual(probe.frame(frame(at: 0.016, page: a)), []) // still the old picture
+        XCTAssertTrue(probe.isPending(7), "a gate releasing 7 now would show old pixels")
         let done = probe.frame(frame(at: 0.033, page: b))
         XCTAssertEqual(done, [MoveProbe.Result(id: 7, rectAt: 0.010, videoAt: 0.033, staleFrames: 1)])
         XCTAssertEqual(done[0].lag, 0.023, accuracy: 1e-9)
         XCTAssertEqual(probe.frame(frame(at: 0.050, page: b)), []) // reported once
+        XCTAssertFalse(probe.isPending(7))
     }
 
     func testVideoFirstIsNegativeLag() {

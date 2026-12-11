@@ -55,6 +55,11 @@ public struct MoveProbe {
         return nil
     }
 
+    /// Whether the video hasn't shown window `id`'s last move yet: a gate releasing it now shows old pixels.
+    public func isPending(_ id: UInt64) -> Bool {
+        pending[id] != nil
+    }
+
     /// A new decoded frame. Returns the moves it is the first to show.
     public mutating func frame(_ f: Frame) -> [Result] {
         recent.append(f)

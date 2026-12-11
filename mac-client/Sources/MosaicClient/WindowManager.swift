@@ -72,15 +72,19 @@ final class WindowManager: NSObject, NSWindowDelegate {
     /// A new decoded canvas frame: every window redraws its slice.
     func show(_ frame: DecodedFrame) {
         renderer.frame = frame
-        apply(gate.frameArrived(frame.pixel))
+        let released = gate.frameArrived(frame.pixel)
+        apply(released)
         if probe != nil {
             for r in probe?.frame(MoveProbe.Frame(at: CACurrentMediaTime(), pixel: frame.pixel)) ?? [] { logProbe(r) }
+            logStaleReleases(released, "on a frame that doesn't show the move yet")
         }
         for window in nsWindows.values { (window.contentView as? CropView)?.render() }
     }
 
     private func releaseExpired() {
-        apply(gate.expired(at: CACurrentMediaTime()))
+        let released = gate.expired(at: CACurrentMediaTime())
+        apply(released)
+        logStaleReleases(released, "after \(Int(gate.maxWait * 1000)) ms, before the video showed the move")
     }
 
     /// Apply held host updates outside `handle`: still host changes, so mark them as such.
@@ -90,6 +94,11 @@ final class WindowManager: NSObject, NSWindowDelegate {
         defer { applyingHost = false }
         held.forEach(update)
         onChange?()
+    }
+
+    /// --probe-moves: windows the gate released while the probe still waits for their move's video.
+    private func logStaleReleases(_ released: [RemoteWindow], _ how: String) {
+        for w in released where probe?.isPending(w.id) == true { mosaicLog("probe: gate released \(w.id) \(how)") }
     }
 
     private func logProbe(_ r: MoveProbe.Result) {
