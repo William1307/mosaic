@@ -1,6 +1,6 @@
 # ADR-0010: Release a moved window's rect on the first frame that shows it there
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-11
 
 ## Context
