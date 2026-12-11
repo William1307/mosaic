@@ -59,8 +59,17 @@ skips them.
   new rect from the old picture for one frame, about 55 ms at this frame rate.
 - The rects themselves are on time: on the Mac they arrived at the same 1.5 s spacing as the host's
   moves, to within 10 ms (fake-client `--json`, timestamped).
-- Proposed fix: release on the first frame that shows the window's own pixels at the new rect
-  (ADR-0010). Exact capture times would need a Vibepollo patch.
+- Fixed by ADR-0010: the gate now releases on the first frame that shows the window's own pixels at
+  the new rect. Exact capture times would need a Vibepollo patch.
+
+**After ADR-0010** (5 sessions: 4 of this test, 1 with an opaque backdrop window in front of the
+video, which still had frames in flight; 82 measured moves, 38 of them with a frame in flight):
+**0 moves released on a stale frame.** A temporary log of the gate's decisions in two of those
+sessions (38 moves) agreed with the probe every time:
+- With no frame in flight, the first frame matched (19 of 19), so the gate adds no delay.
+- With one in flight, that frame didn't match and the next one did (19 of 19).
+- The only `gate released … doesn't show the move yet` lines were a window's first placement after
+  opening. That's a resize, which falls back to the second frame by design.
 - Only jumps were sampled. The probe skips moves that overlap the old rect, so it can't measure a
   continuous drag or most resizes. Those use the same rect update path, so they should behave the same.
 
