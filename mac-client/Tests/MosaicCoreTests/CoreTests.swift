@@ -217,30 +217,83 @@ final class MoveProbeTests: XCTestCase {
 }
 
 final class RectGateTests: XCTestCase {
-    func testMoveWaitsForTheNextFrame() {
+    /// A canvas that is dark, with a window at `rect`: a diagonal gradient that moves with it.
+    private func frame(_ rect: Rect?) -> RectGate.Pixels {
+        { x, y in
+            guard let r = rect, x >= r.x, x < r.x + r.width, y >= r.y, y < r.y + r.height else { return (20, 40, 60) }
+            let v = UInt8(40 + (x - r.x + y - r.y) % 200)
+            return (v, 255 - v, 128)
+        }
+    }
+
+    private let old = win(1, x: 0, y: 0, w: 400, h: 300)
+    private let moved = win(1, x: 1000, y: 600, w: 400, h: 300)
+
+    func testMoveWaitsForTheFrameThatShowsIt() {
         var gate = RectGate()
-        let old = win(1), moved = win(1, x: 500)
+        XCTAssertEqual(gate.frameArrived(frame(old.rect)), [])
         XCTAssertTrue(gate.shouldHold(old: old, new: moved))
-        XCTAssertFalse(gate.shouldHold(old: old, new: win(1, title: "renamed")), "title only: apply now")
-        gate.hold(moved, at: 0)
-        XCTAssertEqual(gate.frameArrived(), [moved])
-        XCTAssertEqual(gate.frameArrived(), [], "released once")
+        XCTAssertFalse(gate.shouldHold(old: old, new: win(1, title: "renamed", w: 400, h: 300)), "title only: apply now")
+        gate.hold(moved, from: old.rect, at: 0)
+        XCTAssertEqual(gate.frameArrived(frame(moved.rect)), [moved])
+        XCTAssertEqual(gate.frameArrived(frame(moved.rect)), [], "released once")
+    }
+
+    func testFrameInFlightBeforeTheMoveIsSkipped() {
+        var gate = RectGate()
+        _ = gate.frameArrived(frame(old.rect))
+        gate.hold(moved, from: old.rect, at: 0)
+        XCTAssertEqual(gate.frameArrived(frame(old.rect)), [], "captured before the move")
+        XCTAssertEqual(gate.frameArrived(frame(moved.rect)), [moved])
+    }
+
+    func testNoMatchReleasesOnTheSecondFrame() {
+        var gate = RectGate()
+        _ = gate.frameArrived(frame(old.rect))
+        gate.hold(moved, from: old.rect, at: 0)
+        let changedContent: RectGate.Pixels = { _, _ in (200, 10, 10) } // e.g. a video in the window
+        XCTAssertEqual(gate.frameArrived(changedContent), [])
+        XCTAssertEqual(gate.frameArrived(changedContent), [moved])
+    }
+
+    func testResizeReleasesOnTheSecondFrame() {
+        var gate = RectGate()
+        _ = gate.frameArrived(frame(old.rect))
+        let bigger = win(1, x: 1000, y: 600, w: 600, h: 300)
+        gate.hold(bigger, from: old.rect, at: 0)
+        XCTAssertEqual(gate.frameArrived(frame(bigger.rect)), [], "no old picture of this size")
+        XCTAssertEqual(gate.frameArrived(frame(bigger.rect)), [bigger])
+    }
+
+    func testWithoutAnEarlierFrameTheNextOneReleases() {
+        var gate = RectGate()
+        gate.hold(moved, from: old.rect, at: 0)
+        XCTAssertEqual(gate.frameArrived(frame(nil)), [moved])
     }
 
     func testLaterUpdateReplacesAndKeepsOrder() {
         var gate = RectGate()
         let a = win(1, x: 500), b = win(1, title: "renamed", x: 500)
-        gate.hold(a, at: 0)
+        gate.hold(a, from: win(1).rect, at: 0)
         XCTAssertTrue(gate.shouldHold(old: a, new: b), "queued behind the waiting move")
-        gate.hold(b, at: 0.05)
+        gate.hold(b, from: a.rect, at: 0.05)
         XCTAssertEqual(gate.expired(at: 0.09), [], "wait counts from the first hold")
         XCTAssertEqual(gate.expired(at: 0.1), [b])
     }
 
+    func testDragComparesWithThePictureBeforeTheFirstMove() {
+        var gate = RectGate()
+        _ = gate.frameArrived(frame(old.rect))
+        let step = win(1, x: 500, y: 300, w: 400, h: 300)
+        gate.hold(step, from: old.rect, at: 0)
+        gate.hold(moved, from: step.rect, at: 0.01) // old picture still shows the window at `old`
+        XCTAssertEqual(gate.frameArrived(frame(moved.rect)), [moved])
+    }
+
     func testClosedWindowIsDropped() {
         var gate = RectGate()
-        gate.hold(win(1, x: 500), at: 0)
+        gate.hold(win(1, x: 500), from: win(1).rect, at: 0)
         gate.drop(1)
-        XCTAssertEqual(gate.frameArrived(), [])
+        XCTAssertEqual(gate.frameArrived(frame(nil)), [])
     }
 }

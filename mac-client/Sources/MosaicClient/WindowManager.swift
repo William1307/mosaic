@@ -15,7 +15,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     let renderer: CanvasRenderer
     /// --probe-moves: log how far each window move's rect and video are apart (MoveProbe).
     var probe: MoveProbe?
-    /// Moves wait for the next decoded frame (RectGate), so the crop never shows old pixels at the new rect.
+    /// Moves wait for the frame that shows them (RectGate), so the crop never shows old pixels at the new rect.
     private var gate = RectGate()
 
     private let send: (Message) -> Void
@@ -49,7 +49,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
                 open(w)
             case .updated(let old, let w):
                 if gate.shouldHold(old: old, new: w) {
-                    gate.hold(w, at: CACurrentMediaTime())
+                    gate.hold(w, from: old.rect, at: CACurrentMediaTime())
                     DispatchQueue.main.asyncAfter(deadline: .now() + gate.maxWait) { [weak self] in self?.releaseExpired() }
                 } else {
                     update(w)
@@ -72,7 +72,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     /// A new decoded canvas frame: every window redraws its slice.
     func show(_ frame: DecodedFrame) {
         renderer.frame = frame
-        apply(gate.frameArrived())
+        apply(gate.frameArrived(frame.pixel))
         if probe != nil {
             for r in probe?.frame(MoveProbe.Frame(at: CACurrentMediaTime(), pixel: frame.pixel)) ?? [] { logProbe(r) }
         }
